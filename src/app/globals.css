@@ -1,26 +1,90 @@
 @import "tailwindcss";
 
+/* Warm paper (light) and warm ink (dark). Covers are the colour; the chrome stays quiet. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f7f2ea;
+  --surface: #fffdf9;
+  --surface-2: #f0e9dd;
+  --line: #e4dccd;
+  --fg: #2a241d;
+  --muted: #7a6f60;
+  --accent: #9a4a2b;
+  --accent-fg: #fff8f0;
+  --accent-soft: #f1ddd0;
+  --good: #3f7a54;
+  --danger: #b0372d;
+  --shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 8px 24px -12px rgb(60 40 20 / 0.18);
+  color-scheme: light;
 }
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+:root[data-theme="dark"] {
+  --bg: #17130f;
+  --surface: #211b15;
+  --surface-2: #2b241c;
+  --line: #3a3126;
+  --fg: #efe6d8;
+  --muted: #a39682;
+  --accent: #e0925f;
+  --accent-fg: #1d1409;
+  --accent-soft: #3d2a1c;
+  --good: #7fbf93;
+  --danger: #ea7a6e;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -12px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
 }
-
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  :root:not([data-theme="light"]) {
+    --bg: #17130f;
+    --surface: #211b15;
+    --surface-2: #2b241c;
+    --line: #3a3126;
+    --fg: #efe6d8;
+    --muted: #a39682;
+    --accent: #e0925f;
+    --accent-fg: #1d1409;
+    --accent-soft: #3d2a1c;
+    --good: #7fbf93;
+    --danger: #ea7a6e;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -12px rgb(0 0 0 / 0.6);
+    color-scheme: dark;
   }
 }
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
+  --radius-card: 1.25rem;
+  --shadow-soft: var(--shadow);
+}
+
+html { background: var(--bg); -webkit-tap-highlight-color: transparent; }
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+h1, h2, h3, .font-serif { font-family: var(--font-serif); letter-spacing: -0.01em; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 0.5rem; }
+
+.safe-b { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }
+.safe-t { padding-top: env(safe-area-inset-top); }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

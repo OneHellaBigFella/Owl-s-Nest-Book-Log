@@ -1,0 +1,139 @@
+"use client";
+/**
+ * Client data layer. One in-memory copy of the Sheet data; every action is an
+ * "op" that is applied optimistically with the SAME planOp the server runs,
+ * then confirmed (or rolled back) by the server. Writes are serialised so
+ * rapid taps can't race each other.
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import type { Data } from "../models";
+import { applyChanges, opSchema, planOp, type OpInput } from "../ops";
+
+interface Ctx {
+  data: Data | null;
+  loading: boolean;
+  error: string | null;
+  refresh: (opts?: { quiet?: boolean }) => Promise<void>;
+  /** Run an op optimistically. Resolves true if the server accepted it. */
+  run: (op: OpInput, opts?: { toast?: string; silent?: boolean }) => Promise<boolean>;
+  pending: number;
+}
+
+const DataCtx = createContext<Ctx | null>(null);
+
+async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; body: T }> {
+  const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
+  if (res.status === 401 && typeof window !== "undefined") {
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+  }
+  return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as T };
+}
+
+export function DataProvider({ children }: { children: React.ReactNode }) {
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(0);
+  const pendingRef = useRef(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const lastLoad = useRef(0);
+  const dataRef = useRef<Data | null>(null);
+  dataRef.current = data;
+
+  const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
+    if (pendingRef.current > 0) return; // don't clobber optimistic state
+    try {
+      const r = await api<Data & { error?: string }>("/api/data");
+      if (pendingRef.current > 0) return;
+      if (r.ok) {
+        setData(r.body);
+        setError(null);
+        lastLoad.current = Date.now();
+      } else if (!opts?.quiet || !dataRef.current) setError(r.body.error ?? "Couldn't load your Sheet.");
+    } catch {
+      if (!opts?.quiet || !dataRef.current) setError("You appear to be offline.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const onFocus = () => Date.now() - lastLoad.current > 15_000 && void refresh({ quiet: true });
+    const onVis = () => document.visibilityState === "visible" && onFocus();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    const t = setInterval(() => document.visibilityState === "visible" && onFocus(), 60_000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(t);
+    };
+  }, [refresh]);
+
+  const run = useCallback<Ctx["run"]>(async (rawOp, opts) => {
+    const current = dataRef.current;
+    if (!current) return false;
+    const parsed = opSchema.safeParse(rawOp);
+    if (!parsed.success) {
+      toast.error(parsed.error.issues[0]?.message ?? "That doesn't look right.");
+      return false;
+    }
+    const now = new Date();
+    let plan;
+    try {
+      plan = planOp(current, parsed.data, now);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't do that.");
+      return false;
+    }
+    // Optimistic apply.
+    pendingRef.current++;
+    setPending(pendingRef.current);
+    setData((d) => (d ? applyChanges(d, plan.changes, now) : d));
+
+    const result = new Promise<boolean>((resolve) => {
+      queue.current = queue.current.then(async () => {
+        try {
+          const r = await api<{ data?: Data; error?: string; code?: string; undo?: OpInput | null; message?: string | null }>(
+            "/api/mutate",
+            { method: "POST", body: JSON.stringify(parsed.data) },
+          );
+          pendingRef.current--;
+          setPending(pendingRef.current);
+          if (r.ok && r.body.data) {
+            if (pendingRef.current === 0) setData(r.body.data);
+            const undo = r.body.undo;
+            const msg = opts?.toast ?? r.body.message;
+            if (!opts?.silent && msg) {
+              toast(msg, undo ? { action: { label: "Undo", onClick: () => void run(undo, { toast: "Undone" }) }, duration: 8000 } : {});
+            }
+            resolve(true);
+          } else {
+            if (r.body.data) setData(r.body.data);
+            else if (pendingRef.current === 0) void refresh();
+            toast.error(r.body.error ?? "Couldn't save that. Reverted.");
+            resolve(false);
+          }
+        } catch {
+          pendingRef.current--;
+          setPending(pendingRef.current);
+          toast.error("Couldn't reach the server. Reverted.");
+          void refresh();
+          resolve(false);
+        }
+      });
+    });
+    return result;
+  }, [refresh]);
+
+  const value = useMemo<Ctx>(
+    () => ({ data, loading: !data && !error, error, refresh, run, pending }),
+    [data, error, refresh, run, pending],
+  );
+  return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
+}
+
+export function useData(): Ctx {
+  const c = useContext(DataCtx);
+  if (!c) throw new Error("useData outside DataProvider");
+  return c;
+}
