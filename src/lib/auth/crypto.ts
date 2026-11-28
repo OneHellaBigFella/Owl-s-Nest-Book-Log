@@ -6,15 +6,19 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
 
-/** Format: scrypt$N$r$p$saltB64$hashB64 (no characters that need escaping in env files). */
+/**
+ * Format: scrypt.N.r.p.salt.hash (base64url parts).
+ * Deliberately free of `$`: Next.js expands `$VAR` inside .env files, which silently mangled the
+ * old `scrypt$16384$...` form. The old form is still accepted when verifying.
+ */
 export function hashPassword(password: string): string {
   const salt = randomBytes(16);
   const hash = scryptSync(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
-  return ["scrypt", SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString("base64url"), hash.toString("base64url")].join("$");
+  return ["scrypt", SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString("base64url"), hash.toString("base64url")].join(".");
 }
 
 export function verifyPassword(password: string, stored: string): boolean {
-  const parts = stored.trim().split("$");
+  const parts = stored.trim().split(/[$.]/); // base64url never contains "." or "$"
   if (parts.length !== 6 || parts[0] !== "scrypt") return false;
   const [, N, r, p, saltB64, hashB64] = parts;
   const expected = Buffer.from(hashB64, "base64url");

@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { BarChart3, BookOpen, Home, Library, LogOut, Plus, TimerReset } from "lucide-react";
 import { Toaster } from "sonner";
+import { MotionConfig } from "framer-motion";
 import { DataProvider, useData } from "@/lib/client/data";
 import { cn } from "@/lib/cn";
 import { ThemeToggle } from "./theme";
@@ -69,6 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
   return (
     <DataProvider>
+      <MotionConfig reducedMotion="user">
       <Shortcuts />
       <div className="mx-auto flex min-h-dvh max-w-[1400px]">
         {/* Desktop sidebar */}
@@ -127,6 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
       </div>
       <Toaster position="top-center" offset={{ top: 12 }} mobileOffset={{ top: 12 }} toastOptions={{ style: { borderRadius: "1rem" } }} />
+      </MotionConfig>
     </DataProvider>
   );
 }

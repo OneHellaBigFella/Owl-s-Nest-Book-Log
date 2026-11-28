@@ -11,7 +11,7 @@ export function googleConfigured(): boolean {
 export function normalizePrivateKey(key: string): string {
   let k = key.trim();
   if ((k.startsWith('"') && k.endsWith('"')) || (k.startsWith("'") && k.endsWith("'"))) k = k.slice(1, -1);
-  return k.replace(/\\n/g, "\n");
+  return k.replace(/\\n/g, "\n").trim();
 }
 
 /**
