@@ -119,6 +119,7 @@ export const opSchema = z.discriminatedUnion("op", [
     at: iso,
     sessionId: id,
     endPage: page.optional(),
+    startPage: page.optional(),
     note: str(5000).optional(),
     location: str(200).optional(),
     finish: z.boolean().optional(),
@@ -284,6 +285,10 @@ export function planOp(data: Data, op: Op, now: Date): PlanResult {
       if (!timer) throw new OpError("No reading session is running.", 409, "no_timer");
       const b = book(timer.bookId);
       const s = finishTimer(timer, trustedNow(op.at, now), op.endPage ?? null);
+      if (op.startPage != null && s.start_page == null) {
+        s.start_page = op.startPage;
+        s.pages_read = pagesRead(op.startPage, s.end_page);
+      }
       const rec: Partial<Session> & { id: string } = {
         id: op.sessionId,
         ...s,

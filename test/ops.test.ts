@@ -13,9 +13,9 @@ async function fresh() {
   await setupSheet(backend);
   const store = new Store(backend, { cacheMs: 0, now: () => NOW });
   /** Server-side apply, like /api/mutate. */
-  const server = (op: OpInput) =>
+  const server = (op: OpInput, now: Date = NOW) =>
     store.mutate((tx) => {
-      const plan = planOp(tx.data, opSchema.parse(op), NOW);
+      const plan = planOp(tx.data, opSchema.parse(op), now);
       applyToTx(tx, plan.changes);
       return plan;
     });
@@ -74,5 +74,27 @@ describe("ops: client optimistic result matches what the server saves", () => {
   it("validates input: bad rating, blank title", () => {
     expect(opSchema.safeParse({ op: "updateBook", id: "a", patch: { rating: 4.3 } }).success).toBe(false);
     expect(opSchema.safeParse({ op: "createBook", id: "a", readId: "r", book: { title: "  " } }).success).toBe(false);
+  });
+});
+
+describe("timer stop", () => {
+  it("lets you supply the start page when none was known, and counts pages from it", async () => {
+    const { store, server } = await fresh();
+    await server({ op: "createBook", id: "b", readId: "r0", book: { title: "A", status: "Currently Reading" } });
+    await server({ op: "timerStart", bookId: "b", at: NOW.toISOString(), readId: "r1" });
+    const later = new Date(NOW.getTime() + 20 * 60_000);
+    await server({ op: "timerStop", at: later.toISOString(), sessionId: "s1", startPage: 100, endPage: 130, readId: "r2" }, later);
+    const s = (await store.load({ fresh: true })).sessions[0];
+    expect(s).toMatchObject({ start_page: 100, end_page: 130, pages_read: 30, duration_minutes: 20 });
+  });
+  it("a session saved while paused ends at the pause and ignores the wait", async () => {
+    const { store, server } = await fresh();
+    await server({ op: "createBook", id: "b", readId: "r0", book: { title: "A", status: "Currently Reading" } });
+    await server({ op: "timerStart", bookId: "b", at: NOW.toISOString(), readId: "r1" });
+    const paused = new Date(NOW.getTime() + 10 * 60_000);
+    const stopped = new Date(NOW.getTime() + 55 * 60_000);
+    await server({ op: "timerPause", at: paused.toISOString() }, paused);
+    await server({ op: "timerStop", at: stopped.toISOString(), sessionId: "s1", endPage: 12, readId: "r2" }, stopped);
+    expect((await store.load({ fresh: true })).sessions[0]).toMatchObject({ duration_minutes: 10, ended_at: "2026-11-28T15:10:00.000Z" });
   });
 });

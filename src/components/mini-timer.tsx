@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Pause, Play } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useData } from "@/lib/client/data";
@@ -12,7 +13,8 @@ import { Cover } from "./cover";
 export function MiniTimer() {
   const { data, run } = useData();
   const { state, elapsed, paused } = useTimer();
-  const book = state && data?.books.find((b) => b.id === state.bookId);
+  const path = usePathname();
+  const book = path !== "/timer" && state && data?.books.find((b) => b.id === state.bookId);
   return (
     <AnimatePresence>
       {state && book && (
