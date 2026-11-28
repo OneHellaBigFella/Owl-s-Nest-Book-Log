@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Shelf",
     short_name: "Shelf",
-    description: "A calm reading tracker on top of your Google Sheet.",
+    description: "A calm reading tracker.",
     start_url: "/",
     scope: "/",
     display: "standalone",

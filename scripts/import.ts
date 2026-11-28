@@ -1,9 +1,11 @@
 /**
  * One-time import of a Bookmory .xlsx export (optionally enriched by a Hardcover .csv export).
  *
- *   npm run import -- path/to/Bookmory.xlsx [--hardcover path/to/hardcover.csv]
+ *   npm run import -- path/to/Bookmory.xlsx --user you@example.com [--hardcover path/to/hardcover.csv]
  *                     [--dry-run] [--no-lookup] [--covers]
  *
+ *  --user        email of the (already signed-up) account to import into. Needs SUPABASE_SERVICE_ROLE_KEY.
+ *                Without Supabase configured, imports into the local development database instead.
  *  --dry-run     show exactly what would happen, write nothing
  *  --no-lookup   don't call Open Library (cut-off titles stay as they are)
  *  --covers      also look up covers for books that have none (~0.4s per book)
@@ -12,9 +14,10 @@
  * Safe to re-run: existing books are never overwritten (see src/lib/import/plan.ts).
  */
 import fs from "node:fs";
-import { createBackend } from "../src/lib/sheets";
-import { setupSheet } from "../src/lib/sheets/setup";
-import { ConflictError, Store } from "../src/lib/sheets/store";
+import { createClient } from "@supabase/supabase-js";
+import { MemoryDriver, devDbFile } from "../src/lib/repo/memory";
+import { ConflictError, Repo } from "../src/lib/repo/repo";
+import { SupabaseDriver } from "../src/lib/repo/supabase";
 import { fetchEdition, searchOpenLibrary } from "../src/lib/openlibrary";
 import { parseBookmory, readBookmoryXlsx } from "../src/lib/import/bookmory";
 import { findHardcover, mergeHardcover, parseHardcoverCsv } from "../src/lib/import/hardcover";
@@ -24,23 +27,44 @@ import { applyPlan, formatSummary, planImport, type LookupResult } from "../src/
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(n);
 const value = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--hardcover");
+const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--hardcover" && args[i - 1] !== "--user");
 const dryRun = flag("--dry-run");
 const lookups = !flag("--no-lookup");
 const covers = flag("--covers") && lookups;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The Repo for the account to import into. */
+async function openTarget(): Promise<Repo> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    const file = devDbFile();
+    console.log(`Target: local development database (${file})${dryRun ? "  [dry run]" : ""}`);
+    return new Repo(new MemoryDriver(file));
+  }
+  const email = value("--user")?.trim().toLowerCase();
+  if (!email) throw new Error("Pass --user <email>: the account to import into. (Sign up in the app first.)");
+  const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  let userId: string | undefined;
+  for (let page = 1; !userId; page++) {
+    const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw error;
+    userId = data.users.find((u) => u.email?.toLowerCase() === email)?.id;
+    if (data.users.length < 200) break;
+  }
+  if (!userId) throw new Error(`No account found for ${email}. Sign in to the app once with that email first.`);
+  console.log(`Target: Supabase account ${email}${dryRun ? "  [dry run]" : ""}`);
+  return new Repo(new SupabaseDriver(sb, userId));
+}
+
 async function main() {
   if (!file || flag("--help")) {
-    console.log("Usage: npm run import -- <Bookmory.xlsx> [--hardcover <file.csv>] [--dry-run] [--no-lookup] [--covers]");
+    console.log("Usage: npm run import -- <Bookmory.xlsx> --user <email> [--hardcover <file.csv>] [--dry-run] [--no-lookup] [--covers]");
     process.exit(file ? 0 : 1);
   }
   if (!fs.existsSync(file)) throw new Error(`File not found: ${file}`);
 
-  const backend = createBackend();
-  console.log(`Target: ${backend.kind === "google" ? `Google Sheet ${process.env.SHEET_ID}` : "local sheet file (SHEET_BACKEND=local)"}${dryRun ? "  [dry run]" : ""}`);
-  if (!dryRun) await setupSheet(backend);
-  const store = new Store(backend, { cacheMs: 0 });
+  const store = await openTarget();
 
   const parsed = parseBookmory(await readBookmoryXlsx(file));
   console.log(`Read ${parsed.length} books from ${file}`);
@@ -56,7 +80,7 @@ async function main() {
     console.log(`Hardcover: ${rows.length} rows, ${matched} matched to Bookmory books`);
   }
 
-  const data = await store.load({ fresh: true });
+  const data = await store.load();
   const existing = new Map(data.books.map((b) => [b.id, b]));
 
   // Decide which books need an Open Library lookup (only where it can change something).
@@ -96,12 +120,12 @@ async function main() {
   if (dryRun) return;
   if (!plan.inserts.length && !plan.updates.length) return;
   await store.mutate((tx) => applyPlan(tx, plan));
-  console.log("\nWritten to the Sheet in one batch.");
+  console.log("\nWritten to the database.");
 }
 
 main().catch((e) => {
   if (e instanceof ConflictError) {
-    console.error("\nA row changed in the Sheet while the import was running, so NOTHING was written. Just run the same command again.");
+    console.error("\nA row changed while the import was running, so NOTHING was written. Just run the same command again.");
     process.exit(1);
   }
   console.error("\nImport failed:", e instanceof Error ? e.message : e);

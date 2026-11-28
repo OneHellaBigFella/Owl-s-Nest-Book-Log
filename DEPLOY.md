@@ -1,229 +1,126 @@
 # Deploying Shelf
 
-This takes Shelf from "code in a repo" to "an icon on your phone that works when your computer is off". It costs
-nothing: the Google Sheets API, a Google Cloud service account and Vercel's free (Hobby) plan are all free for a
-single-user app like this.
+This takes Shelf from "code in a repo" to a public website anyone can sign up for, with installable apps on phones. It
+costs nothing to start: Supabase and Vercel both have free tiers that suit a small community.
 
-**Time:** about 30 minutes, most of it clicking through Google Cloud once.
+**Time:** about 30 minutes.
 
-**What you'll end up with**
-
-- A private Google Sheet that holds all your data (and that you can open any time).
-- A Google "service account", a robot identity that the Sheet is shared with. Shelf uses it to read and write the Sheet.
-- Shelf running on Vercel at an address like `https://your-name.vercel.app`, protected by your password.
-- Shelf installed on your phone's home screen.
-
-**You'll need:** a Google account, a Vercel account (sign up free with your GitHub login), and Node 22.9+ on your
-computer (`node -v`) for the setup commands.
-
-> The app never sends your Google credentials to the browser; they only exist in Vercel's settings and your own
-> `.env.local` file. Treat the private key like a password.
+**You'll need:** a [Supabase](https://supabase.com) account, a [Vercel](https://vercel.com) account (sign up with
+GitHub), and, for Google sign-in, a Google Cloud account. Node 22.9+ is only needed if you run it or the importer on your computer.
 
 ---
 
-## 1. Create the Google Sheet
+## 1. Create the Supabase project
 
-1. Go to <https://sheets.google.com> and create a **Blank** spreadsheet. Name it anything, e.g. `Shelf data`.
-2. Copy its **ID** from the address bar. In
-   `https://docs.google.com/spreadsheets/d/`**`1AbC...xyz`**`/edit` the bold part is the ID. This becomes `SHEET_ID`.
+1. Go to <https://supabase.com/dashboard> → **New project**. Pick a name, a strong database password (save it), and the
+   region nearest your users.
+2. When it's ready, open **SQL Editor → New query**, paste the whole of
+   [`supabase/migrations/0001_shelf.sql`](./supabase/migrations/0001_shelf.sql), and click **Run**. You should see "Success".
+3. Check it: **Table Editor** shows `books`, `reads`, `sessions`, `settings`, each marked with Row Level Security enabled.
+4. Open **Project Settings → API** (or **API Keys**) and keep this tab handy. You need:
+   - **Project URL**
+   - **Publishable key** (older projects call it the *anon* key)
+   - **Service role / secret key** (keep this one private)
 
-Leave it empty. A later step creates the tabs and headers for you.
+## 2. Turn on sign-in
 
-## 2. Create the service account in Google Cloud
+**Email link** is on by default. **Google sign-in** is optional but friendlier:
 
-1. Open <https://console.cloud.google.com> and sign in with the same Google account.
-2. Click the project picker at the top, then **New project**. Name it `shelf`. **Create**, then make sure it's selected.
-3. **Enable the Sheets API:** menu **APIs & Services → Library**, search **Google Sheets API**, open it, click **Enable**.
-   (You do *not* need the Drive API.)
-4. **Create the service account:** **IAM & Admin → Service Accounts → Create service account**.
-   - Name: `shelf`. Click **Create and continue**.
-   - **Skip** the role and the user-access steps (it needs no project roles). Click **Done**.
-5. **Create its key:** click the new service account, open the **Keys** tab, **Add key → Create new key → JSON → Create**.
-   A `.json` file downloads. Keep it somewhere safe and **never commit it to git**.
-6. Open that file in a text editor. You need two values from it:
+1. In Supabase: **Authentication → Providers → Google**. Copy the **Callback URL** it shows
+   (`https://<project>.supabase.co/auth/v1/callback`).
+2. In <https://console.cloud.google.com>: **APIs & Services → OAuth consent screen** (set it up as *External*, add your app
+   name and email), then **Credentials → Create credentials → OAuth client ID → Web application**. Under *Authorized
+   redirect URIs* paste the Callback URL. Create it.
+3. Paste the **Client ID** and **Client secret** into Supabase's Google provider and **Save**.
+4. While the consent screen is in *Testing*, only listed test users can sign in. For everyone, click **Publish app**
+   (Google may ask for verification if you request more than basic profile; Shelf only needs email and profile).
 
-   | JSON field | Becomes |
-   |---|---|
-   | `client_email` (looks like `shelf@shelf-123456.iam.gserviceaccount.com`) | `GOOGLE_SERVICE_ACCOUNT_EMAIL` |
-   | `private_key` (starts `-----BEGIN PRIVATE KEY-----`) | `GOOGLE_PRIVATE_KEY` |
+## 3. Set up email for real use
 
-> **"Service account key creation is disabled"?** That's an organisation policy, common on work/school Google
-> Workspace accounts. Use a personal Google account for this project, or ask your admin to allow key creation.
+Supabase's built-in email sender is for trying things out. It allows only a few emails an hour, so magic links will
+stop arriving once more than a handful of people sign up. Before you invite people, go to
+**Authentication → Emails → SMTP Settings** and connect a sender such as Resend, Postmark or SendGrid.
 
-## 3. Share the Sheet with the service account
+Also check **Authentication → Sign In / Providers → Allow new users to sign up** is on (it is by default) since this is an open platform.
 
-This is the step people forget. A service account can only see what's been shared with it.
+## 4. Deploy to Vercel
 
-1. Open your Sheet and click **Share**.
-2. Paste the `client_email` from step 2.6.
-3. Set the role to **Editor**. Untick "Notify people" if you like. **Share**.
-
-Do **not** make the Sheet public ("anyone with the link"). It should be shared only with you and this robot.
-
-## 4. Set up on your computer and check the connection
-
-```bash
-git clone https://github.com/OneHellaBigFella/Owl-s-Nest-Book-Log
-cd Owl-s-Nest-Book-Log
-npm install
-```
-
-The code is on the branch `claude/ecstatic-clarke-ubtwn0`. Check it out for now (you'll merge it in step 6):
-
-```bash
-git checkout claude/ecstatic-clarke-ubtwn0
-```
-
-Make your password and signing secret:
-
-```bash
-npm run hash-password
-```
-
-It asks for a password (8+ characters; use a long one), then prints two lines: `APP_PASSWORD_HASH=...` and
-`SESSION_SECRET=...`.
-
-Create your settings file:
-
-```bash
-cp .env.example .env.local
-```
-
-Open `.env.local` and fill it in:
-
-```
-APP_PASSWORD_HASH=scrypt.16384.8.1....        # from hash-password
-SESSION_SECRET=...                            # from hash-password
-SHEET_ID=1AbC...xyz                           # step 1
-GOOGLE_SERVICE_ACCOUNT_EMAIL=shelf@...        # step 2.6
-GOOGLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----\n"
-```
-
-For the private key: keep the double quotes and paste the whole value from the JSON file as it appears there (with its
-`\n` characters). Real line breaks inside the quotes also work.
-
-Create the tabs and headers (Books, Reads, Sessions, Settings):
-
-```bash
-npm run setup-sheet
-```
-
-Now prove that reading and writing really work against your Sheet. **This is the first time the Google connection runs,
-so don't skip it:**
-
-```bash
-npm run check-sheet -- --write
-```
-
-You want every line to start with ✓ and end with "All good." It adds one scratch book, edits it, checks that an
-outside edit is noticed, and deletes it again. If something fails, see [Troubleshooting](#troubleshooting).
-
-Finally, open your Sheet, go to the **Settings** tab, and set the value next to `timezone` to your timezone, for example
-`America/New_York` or `Europe/London`. Day boundaries for streaks and the heatmap depend on it. You can also delete the
-empty default `Sheet1` tab.
-
-Optional: try it locally with `npm run dev` and open <http://localhost:3000> (sign in with the password you chose).
-
-## 5. (Optional) Import your Bookmory data
-
-Do this now, before you deploy, so you can look the result over in the Sheet. First a dry run that changes nothing:
-
-```bash
-npm run import -- path/to/Bookmory.xlsx --hardcover path/to/hardcover.csv --dry-run
-```
-
-Read the summary (rows imported, skipped, flagged). If it looks right, run it for real, adding `--covers` if you want
-covers looked up for books that have none (about a minute and a half for ~160 books):
-
-```bash
-npm run import -- path/to/Bookmory.xlsx --hardcover path/to/hardcover.csv --covers
-```
-
-It prints `Target: Google Sheet <your id>` at the top. If it says "local sheet file" instead, your `.env.local` isn't
-being read. It's safe to re-run later; see the README.
-
-## 6. Deploy to Vercel
-
-1. **Get the code onto your main branch.** Vercel deploys whatever branch you tell it is "production". Either:
-   - open a pull request from `claude/ecstatic-clarke-ubtwn0` into `main` on GitHub and merge it (simplest), **or**
-   - leave it, and later set that branch as the *Production Branch* in Vercel (Project → Settings → Git).
-2. Go to <https://vercel.com/new> and sign in with GitHub. **Import** the `Owl-s-Nest-Book-Log` repository.
-3. Framework is detected as **Next.js**. Leave the build settings alone.
-4. Open **Environment Variables** and add these five. Names must match exactly.
+1. Go to <https://vercel.com/new>, sign in with GitHub, and **Import** `Owl-s-Nest-Book-Log`. The Production Branch is `main`.
+2. Framework is detected as **Next.js**. Leave the build settings alone.
+3. Add these **Environment Variables** (Production):
 
    | Name | Value |
    |---|---|
-   | `APP_PASSWORD_HASH` | the whole `scrypt.…` line from step 4 |
-   | `SESSION_SECRET` | the secret from step 4 |
-   | `SHEET_ID` | from step 1 |
-   | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | `client_email` from step 2.6 |
-   | `GOOGLE_PRIVATE_KEY` | `private_key` from the JSON file |
+   | `NEXT_PUBLIC_SUPABASE_URL` | Project URL from step 1.4 |
+   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable (anon) key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Service role / secret key (used only to delete accounts and by the importer) |
 
-   Paste each value *without* surrounding quotes in Vercel's box. For the private key you can paste the key with real
-   line breaks, or the single line with `\n` in it; both work.
+   Optional: `DEFAULT_TIMEZONE`.
+4. **Deploy.** Vercel gives you an address like `https://shelf-abc123.vercel.app`.
 
-   Optional: `DEFAULT_TIMEZONE` (a fallback until the Settings tab is filled in).
-5. Click **Deploy** and wait for the build to finish. Vercel gives you an address like `https://shelf-abc123.vercel.app`.
-   (Under **Settings → Domains** you can pick a nicer name, or attach your own domain.)
+> Variables only apply to new deployments. If you add or change one later, redeploy (Deployments → ⋯ → Redeploy).
 
-> If you set variables *after* the first deploy, redeploy (Deployments → ⋯ → Redeploy). Variables only apply to new
-> deployments.
+## 5. Tell Supabase where your site lives
 
-## 7. Check it, then put it on your phone
+Without this, sign-in redirects fail. In Supabase: **Authentication → URL Configuration**:
 
-1. Open your Vercel address. You should land on the sign-in page. Sign in with your password.
-2. You should see Home with your books (or an empty shelf). If you see "Can't reach your Sheet", see
-   [Troubleshooting](#troubleshooting).
-3. Try it end to end: add a book, tap **Start reading**, wait a few seconds, **Stop**, enter a page. Open the Sheet in
-   another tab and watch the rows appear.
+- **Site URL:** your Vercel address, e.g. `https://shelf-abc123.vercel.app`
+- **Redirect URLs:** add `https://shelf-abc123.vercel.app/auth/callback` and, for local testing,
+  `http://localhost:3000/auth/callback`. If you attach your own domain later, add that too.
 
-**Install on your phone**
+## 6. Try it
 
-- **iPhone (Safari):** open your address, tap **Share → Add to Home Screen → Add**. It has to be Safari.
-- **Android (Chrome):** open your address, tap the **⋮** menu → **Install app** (or **Add to Home screen**).
+1. Open your address. You should land on the sign-in page.
+2. Sign in with Google, or enter an email and open the link **in the same browser**.
+3. You should see an empty Home. Add a book, tap **Start reading**, wait a few seconds, **Stop**.
+4. Check **Supabase → Table Editor → books**: your row is there with your `user_id`.
+5. Sign in as a second person (another Google account or email) and confirm they see an empty shelf, not yours.
 
-It then opens full screen like a native app. Everything is served over HTTPS by Vercel, which installing requires.
+**Install on a phone:** iPhone (Safari): Share → Add to Home Screen. Android (Chrome): ⋮ → Install app.
+
+## 7. (Optional) Import your Bookmory data
+
+Sign in to the site once with the email you want to import into. Then on your computer, in the cloned repo, create
+`.env.local` with the three Supabase values from step 4.3 and run:
+
+```bash
+npm install
+npm run import -- path/to/Bookmory.xlsx --user you@example.com --hardcover path/to/hardcover.csv --dry-run
+```
+
+Read the summary. If it looks right, run it again without `--dry-run`, adding `--covers` to look up missing covers
+(about a minute and a half for ~160 books). It prints `Target: Supabase account you@example.com` at the top. If it says
+"local development database" instead, your `.env.local` isn't being read. Re-running is safe.
 
 ---
 
 ## Day-to-day
 
-- **Update the app:** merge changes into your production branch; Vercel redeploys automatically.
-- **Change your password:** run `npm run hash-password`, replace `APP_PASSWORD_HASH` in Vercel, redeploy. Every device is
-  signed out.
-- **Rotate the Google key:** create a new key in Google Cloud (step 2.5), update `GOOGLE_PRIVATE_KEY` in Vercel, redeploy,
-  then delete the old key in Google Cloud.
-- **Back up:** your data *is* the Sheet. Google keeps **File → Version history**; for a belt-and-braces copy use
-  **File → Download → Microsoft Excel (.xlsx)** now and then.
-- **Edit the Sheet directly:** fine, any time. Read "Editing the Sheet directly" in the [README](./README.md) first for the
-  few rules (don't rename or reorder headers; don't change ids).
-- **Quota:** Shelf makes about one or two Sheets read requests a minute while the app is open, and a handful per action.
-  Google's limits are far higher, so a single user won't notice them.
+- **Update the app:** merge into `main`; Vercel redeploys.
+- **Change the database:** add a new numbered file in `supabase/migrations/` and run it in the SQL editor. Never edit an old one after people have data.
+- **Back up:** Supabase → Database → Backups (daily on paid plans; on the free plan, export from the SQL editor or Table Editor now and then). Each user can also download their own data from the Account page.
+- **See who signed up:** Supabase → Authentication → Users. Deleting a user there deletes all their data.
+- **Cost watch:** the free tier pauses projects after a week of inactivity and has database and bandwidth limits. Check usage in the Supabase dashboard if the community grows.
 
 ## Troubleshooting
 
-Run `npm run check-sheet` locally first; it tells you most of what's wrong in plain words.
-
 | What you see | Likely cause and fix |
 |---|---|
-| **"Can't open the Sheet. Make sure SHEET_ID is right and the Sheet is shared with…"** (HTTP 403/404) | Step 3 wasn't done, or `SHEET_ID` is wrong. Share the Sheet with the service account email as **Editor**, and re-check the ID. |
-| **403 "Google Sheets API has not been used in project…"** | Step 2.3: enable the **Google Sheets API** in the same Cloud project the service account belongs to. Wait a minute and retry. |
-| **`DECODER routines::unsupported`** or "invalid PEM / private key" | `GOOGLE_PRIVATE_KEY` is damaged. Paste it again, whole, from the JSON `private_key` field, including the BEGIN and END lines. |
-| **"The "Books" tab is missing…"** banner in the app | The tabs haven't been created. Run `npm run setup-sheet` with `.env.local` pointing at your Sheet. |
-| **"APP_PASSWORD_HASH and SESSION_SECRET must be set"** (or sign-in returns 500) | Missing or empty in Vercel, or you added them after deploying: redeploy. `SESSION_SECRET` must be at least 32 characters. |
-| **"That's not the password"** | Hash a new one with `npm run hash-password`, update Vercel, redeploy. Quote the value in `.env.local` only if it contains `#` or spaces. |
-| **"Too many attempts"** | Ten wrong passwords in 15 minutes. Wait. |
-| **429 "rate-limiting us"** | Google's per-minute quota. Wait a minute. If it keeps happening, something else is hammering the same Sheet. |
-| **A timer seems stuck** | In the Settings tab, blank the five `active_*` cells. |
-| **Changes made in the Sheet don't show instantly** | The server caches reads for up to 15 seconds, and the app refreshes when you return to it. Pull down or switch tabs and back. |
-| **Rows show a "couldn't be read" notice** | A cell holds something Shelf can't parse (for example `pages = about 300`). It's preserved as written; edit it in the app or the Sheet. |
-| **Covers are blank tiles** | The book has no cover URL, or the image can't load. The tile is the intended fallback; paste an image link on the book page, or run the importer with `--covers`. |
-| **"Add to Home Screen" is missing on iPhone** | Use Safari (not Chrome or an in-app browser), and the page must be loaded over `https://`. |
-| **The deployed site shows my old code** | Vercel only deploys the Production Branch. Check Settings → Git, and that your changes were merged. |
+| "Shelf isn't configured…" (503) | The two `NEXT_PUBLIC_SUPABASE_*` variables are missing in Vercel, or you added them after deploying. Redeploy. |
+| Sign-in with Google bounces to an error page | Step 5 (Redirect URLs) or the Google redirect URI in step 2.2 doesn't match exactly. |
+| "That sign-in link didn't work or has expired" | Opened in a different browser or device than where it was requested, already used, or older than the link's lifetime. Request a new one and open it in the same browser. |
+| Email link never arrives | Check spam. If several people signed up recently you've hit Supabase's default email limit: set up SMTP (step 3). |
+| "The database tables are missing" | Step 1.2 wasn't run in this project. |
+| Everything loads empty after signing in | Normal for a new account. If you expected data: you may have signed in with a different email or provider than before. |
+| "Not available" / delete account fails | `SUPABASE_SERVICE_ROLE_KEY` is missing or wrong in Vercel. |
+| "Import: No account found for …" | Sign in to the site once with that email first. |
+| A timer seems stuck | In Supabase → Table Editor → `settings`, clear the value of your five `active_*` rows. |
+| Covers are blank tiles | The book has no cover URL or the image can't load. That's the intended fallback. |
 
 ## Security checklist
 
-- [ ] `.env.local` and the Google JSON key are **not** committed to git (`.env*` is already git-ignored).
-- [ ] The Sheet is shared only with you and the service account, not "anyone with the link".
-- [ ] Your password is long, and not reused anywhere else.
-- [ ] The Vercel project's environment variables are set for **Production**.
+- [ ] The **service role key** is only in Vercel's environment variables and your own `.env.local`, never in the repo or a `NEXT_PUBLIC_` variable.
+- [ ] Row Level Security shows as enabled on all four tables.
+- [ ] Redirect URLs list only your own addresses.
+- [ ] SMTP is set up before you share the link widely.
+- [ ] You've read `/privacy` on your site and edited it to match how you run it.

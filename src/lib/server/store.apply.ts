@@ -1,5 +1,5 @@
 import type { Change } from "../ops";
-import type { Tx } from "../sheets/store";
+import type { Tx } from "../repo/repo";
 
 export function applyToTx(tx: Tx, changes: Change[]) {
   for (const c of changes) {

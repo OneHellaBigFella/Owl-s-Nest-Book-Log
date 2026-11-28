@@ -67,7 +67,7 @@ export interface ParsedBook {
   /** Title without the trailing "…" marker (what to match against Open Library). */
   titlePrefix: string;
   book: Partial<Book> & { title: string };
-  /** Original text for cells that couldn't be parsed (kept verbatim in the Sheet). */
+  /** Original text for cells that couldn't be parsed (ISBNs are kept as written; other values are left blank). */
   raw: Record<string, string>;
   reads: ParsedRead[];
   importedMinutes: number | null;
@@ -176,7 +176,7 @@ export function parseBookmory(table: Table): ParsedBook[] {
     if (pagesRaw) {
       const p = parseInt0(pagesRaw);
       if (p.ok) book.pages = p.value;
-      else { raw.pages = pagesRaw; flags.push({ code: "pages_text", detail: `Pages “${pagesRaw}” isn't a page count; kept as written` }); }
+      else { raw.pages = pagesRaw; flags.push({ code: "pages_text", detail: `Pages “${pagesRaw}” isn't a page count, so pages was left blank; add it by hand` }); }
     }
 
     const year = parseYear(get(idx.pubdate));

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { BarChart3, BookOpen, Home, Library, LogOut, Plus, TimerReset } from "lucide-react";
+import { BarChart3, BookOpen, Home, Library, Plus, TimerReset, UserRound } from "lucide-react";
 import { Toaster } from "sonner";
 import { MotionConfig } from "framer-motion";
 import { DataProvider, useData } from "@/lib/client/data";
@@ -46,7 +46,7 @@ function Banner() {
   if (error && !data)
     return (
       <div role="alert" className="mx-auto mt-24 max-w-md space-y-4 rounded-card border border-line bg-surface p-6 text-center shadow-soft">
-        <h2 className="text-xl font-semibold">Can’t reach your Sheet</h2>
+        <h2 className="text-xl font-semibold">Can’t load your library</h2>
         <p className="text-muted">{error}</p>
         <Button onClick={() => void refresh()}>Try again</Button>
       </div>
@@ -63,11 +63,6 @@ function Banner() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const router = useRouter();
-  const logout = async () => {
-    await fetch("/api/logout", { method: "POST" });
-    router.replace("/login");
-  };
   return (
     <DataProvider>
       <MotionConfig reducedMotion="user">
@@ -94,7 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
           <div className="mt-auto flex items-center justify-between px-1">
             <ThemeToggle />
-            <Button variant="ghost" size="icon" onClick={logout} aria-label="Sign out"><LogOut className="size-5" /></Button>
+            <Button asChild variant="ghost" size="icon"><Link href="/account" aria-label="Account"><UserRound className="size-5" /></Link></Button>
           </div>
           <p className="mt-4 px-3 text-xs text-muted">Press <kbd className="rounded bg-surface-2 px-1">/</kbd> to search, <kbd className="rounded bg-surface-2 px-1">n</kbd> to add</p>
         </aside>
@@ -102,7 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="min-w-0 flex-1 pb-40 md:pb-16">
           <header className="safe-t sticky top-0 z-20 flex items-center justify-between bg-bg/85 px-5 py-3 backdrop-blur md:hidden">
             <Link href="/" className="font-serif text-2xl font-semibold">Shelf</Link>
-            <div className="flex items-center"><ThemeToggle /><Button variant="ghost" size="icon" onClick={logout} aria-label="Sign out"><LogOut className="size-5" /></Button></div>
+            <div className="flex items-center"><ThemeToggle /><Button asChild variant="ghost" size="icon"><Link href="/account" aria-label="Account"><UserRound className="size-5" /></Link></Button></div>
           </header>
           <main className="px-5 pb-8 pt-4 md:px-10 md:pt-10">
             <Banner />

@@ -7,7 +7,7 @@ const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"], axe
 
 export const metadata: Metadata = {
   title: { default: "Shelf", template: "%s · Shelf" },
-  description: "A calm reading tracker on top of your Google Sheet.",
+  description: "A calm reading tracker.",
   applicationName: "Shelf",
   appleWebApp: { capable: true, title: "Shelf", statusBarStyle: "black-translucent" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },

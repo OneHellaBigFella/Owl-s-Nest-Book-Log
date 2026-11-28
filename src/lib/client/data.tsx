@@ -1,6 +1,6 @@
 "use client";
 /**
- * Client data layer. One in-memory copy of the Sheet data; every action is an
+ * Client data layer. One in-memory copy of the signed-in user's data; every action is an
  * "op" that is applied optimistically with the SAME planOp the server runs,
  * then confirmed (or rolled back) by the server. Writes are serialised so
  * rapid taps can't race each other.
@@ -13,6 +13,7 @@ import { applyChanges, opSchema, planOp, type OpInput } from "../ops";
 interface Ctx {
   data: Data | null;
   loading: boolean;
+  user: { id: string; email: string } | null;
   error: string | null;
   refresh: (opts?: { quiet?: boolean }) => Promise<void>;
   /** Run an op optimistically. Resolves true if the server accepted it. */
@@ -36,6 +37,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [data, setDataState] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
+  const [user, setUser] = useState<Ctx["user"]>(null);
   const pendingRef = useRef(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const lastLoad = useRef(0);
@@ -55,13 +57,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
     if (pendingRef.current > 0) return; // don't clobber optimistic state
     try {
-      const r = await api<Data & { error?: string }>("/api/data");
+      const r = await api<Data & { error?: string; user?: Ctx["user"] }>("/api/data");
       if (pendingRef.current > 0) return;
       if (r.ok) {
         setData(r.body);
+        setUser(r.body.user ?? null);
         setError(null);
         lastLoad.current = Date.now();
-      } else if (!opts?.quiet || !dataRef.current) setError(r.body.error ?? "Couldn't load your Sheet.");
+      } else if (!opts?.quiet || !dataRef.current) setError(r.body.error ?? "Couldn't load your library.");
     } catch {
       if (!opts?.quiet || !dataRef.current) setError("You appear to be offline.");
     }
@@ -139,9 +142,18 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     runRef.current = run;
   }, [run]);
 
+  // First visit: remember the person's own timezone so streaks and the heatmap use their days.
+  const tzSet = useRef(false);
+  useEffect(() => {
+    if (!data || tzSet.current || data.settings.timezone_unset !== "1") return;
+    tzSet.current = true;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) void runRef.current?.({ op: "setSettings", values: { timezone: tz } }, { silent: true });
+  }, [data]);
+
   const value = useMemo<Ctx>(
-    () => ({ data, loading: !data && !error, error, refresh, run, pending }),
-    [data, error, refresh, run, pending],
+    () => ({ data, loading: !data && !error, user, error, refresh, run, pending }),
+    [data, user, error, refresh, run, pending],
   );
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

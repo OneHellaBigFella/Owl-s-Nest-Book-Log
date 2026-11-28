@@ -1,11 +1,11 @@
-import { getStore } from "@/lib/server/store";
-import { errorResponse, isAuthed, json, unauthorized } from "@/lib/server/http";
+import { getSession } from "@/lib/server/store";
+import { errorResponse, json, unauthorized } from "@/lib/server/http";
 
-export async function GET(req: Request) {
-  if (!(await isAuthed())) return unauthorized();
+export async function GET() {
   try {
-    const fresh = new URL(req.url).searchParams.get("fresh") === "1";
-    return json(await getStore().load({ fresh }));
+    const s = await getSession();
+    if (!s) return unauthorized();
+    return json({ ...(await s.repo.load()), user: s.user });
   } catch (e) {
     return errorResponse(e);
   }

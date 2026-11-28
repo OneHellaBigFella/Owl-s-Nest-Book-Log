@@ -1,11 +1,14 @@
 import { OpenLibraryError, looksLikeIsbn, searchOpenLibrary, type OLResult } from "@/lib/openlibrary";
-import { isAuthed, json, unauthorized } from "@/lib/server/http";
+import { getSession } from "@/lib/server/store";
+import { json, rateLimited, unauthorized } from "@/lib/server/http";
 
 const cache = new Map<string, { at: number; results: OLResult[] }>();
 const TTL = 10 * 60_000;
 
 export async function GET(req: Request) {
-  if (!(await isAuthed())) return unauthorized();
+  const s = await getSession().catch(() => null);
+  if (!s) return unauthorized();
+  if (rateLimited(`ol:${s.user.id}`, 60, 60_000)) return json({ error: "Too many searches. Try again in a minute.", results: [] }, 429);
   const q = (new URL(req.url).searchParams.get("q") ?? "").trim().slice(0, 200);
   if (q.length < 2) return json({ results: [] });
   const key = q.toLowerCase();

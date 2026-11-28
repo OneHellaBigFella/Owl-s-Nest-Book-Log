@@ -13,7 +13,7 @@ import { stableId, norm, type Flag } from "./common";
 import type { ParsedBook, ParsedRead } from "./bookmory";
 import type { CoverMatch, Recovery } from "./recover";
 import { coverUrl } from "../openlibrary";
-import type { Tx } from "../sheets/store";
+import type { Tx } from "../repo/repo";
 
 export interface LookupResult {
   recovery?: Recovery;
@@ -144,7 +144,7 @@ export function planImport(parsed: ParsedBook[], data: Pick<Data, "books" | "rea
       (cand.isbn13 && b.isbn13 === cand.isbn13) ||
       ((norm(b.title) === norm(cand.title) || norm(b.title) === norm(p.titlePrefix)) && norm(b.authors[0] ?? "") === firstAuthor),
     );
-    if (dupe) { plan.skipped.push({ title: p.rawTitle, reason: `already in your Sheet as “${dupe.title}”` }); continue; }
+    if (dupe) { plan.skipped.push({ title: p.rawTitle, reason: `already in your library as “${dupe.title}”` }); continue; }
 
     plan.inserts.push({ title: cand.title, rowNumber: p.rowNumber, id: bookId, record: { ...cand, id: bookId }, raw: p.raw, reads, session });
     plan.totals.reads += reads.length;
@@ -168,11 +168,16 @@ export function applyPlan(tx: Tx, plan: ImportPlan) {
   const addReads = (reads: PlannedBook["reads"]) => {
     for (const r of reads) {
       const { raw, ...rec } = r.rec;
-      tx.insert("Reads", { ...rec, id: r.id, book_id: r.book_id } as Partial<Read> & { id: string }, raw);
+      void raw;
+      tx.insert("Reads", { ...rec, id: r.id, book_id: r.book_id } as Partial<Read> & { id: string });
     }
   };
   for (const b of plan.inserts) {
-    tx.insert("Books", b.record, b.raw);
+    // Text that couldn't be parsed is kept only where the column is text (ISBNs); a non-numeric page count can't be stored.
+    const kept: Partial<Book> = {};
+    if (b.raw.isbn13) kept.isbn13 = b.raw.isbn13;
+    if (b.raw.isbn10) kept.isbn10 = b.raw.isbn10;
+    tx.insert("Books", { ...b.record, ...kept });
     addReads(b.reads);
     if (b.session) tx.insert("Sessions", b.session);
   }
