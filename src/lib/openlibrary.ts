@@ -136,3 +136,31 @@ export function resultToBook(r: OLResult): Partial<BookInput> {
     source: "openlibrary",
   };
 }
+
+const editionSchema = z.object({ title: z.string().default(""), subtitle: z.string().optional() });
+
+/** Edition record (title + subtitle). Search results omit subtitles; edition records have them. */
+export async function fetchEdition(
+  ref: { isbn?: string; editionKey?: string },
+  opts: { timeoutMs?: number; fetchImpl?: typeof fetch } = {},
+): Promise<{ title: string; subtitle: string } | null> {
+  const url = ref.isbn
+    ? `https://openlibrary.org/isbn/${normalizeIsbn(ref.isbn)}.json`
+    : ref.editionKey
+      ? `https://openlibrary.org/books/${encodeURIComponent(ref.editionKey)}.json`
+      : null;
+  if (!url) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 6000);
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(url, { headers: { "User-Agent": OL_USER_AGENT, Accept: "application/json" }, signal: ctrl.signal, redirect: "follow" });
+    if (!res.ok) return null;
+    const e = editionSchema.parse(await res.json());
+    const clean = (x: string) => x.replace(/\s+/g, " ").trim();
+    return { title: clean(e.title), subtitle: clean(e.subtitle ?? "") };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

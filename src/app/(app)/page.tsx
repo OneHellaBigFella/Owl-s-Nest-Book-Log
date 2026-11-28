@@ -21,6 +21,7 @@ export default function HomePage() {
 
   const reading = data.books.filter((b) => b.status === "Currently Reading");
   const resume = lastSessionBook(data.books, data.sessions);
+  const paused = data.books.filter((b) => b.status === "Paused");
   const wantNext = data.books.filter((b) => b.status === "Want to Read").slice(0, 8);
   const timerBook = timer.state && data.books.find((b) => b.id === timer.state!.bookId);
 
@@ -80,6 +81,18 @@ export default function HomePage() {
           </ul>
         )}
       </section>
+
+      {paused.length > 0 && (
+        <section aria-labelledby="paused">
+          <div className="mb-4 flex items-baseline justify-between">
+            <h2 id="paused" className="text-2xl font-semibold">Paused <span className="text-lg text-muted">{paused.length}</span></h2>
+            <Link href="/library?status=Paused" className="text-sm text-accent">See all</Link>
+          </div>
+          <ul className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 md:mx-0 md:px-0">
+            {paused.map((b) => <li key={b.id} className="w-28 shrink-0 sm:w-32"><BookTile book={b} /></li>)}
+          </ul>
+        </section>
+      )}
 
       {wantNext.length > 0 && (
         <section aria-labelledby="next">

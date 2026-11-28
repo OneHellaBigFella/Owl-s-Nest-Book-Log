@@ -12,44 +12,44 @@ const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >
 
 type CoverBook = Pick<Book, "title" | "authors" | "cover_url" | "id">;
 
-/** Real cover when we have one; otherwise (or if it fails to load) a typographic tile. */
+/**
+ * The typographic tile is always drawn; a real cover fades in over it once it has loaded.
+ * So there is never an empty box while a cover is slow, and a missing or broken cover simply
+ * leaves the tile (Open Library also serves a 1×1 image for unknown covers, treated as missing).
+ */
 export function Cover({ book, className, priority }: { book: CoverBook; className?: string; priority?: boolean }) {
-  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState<string | null>(null);
   const img = useRef<HTMLImageElement>(null);
-  // An image can fail before React attaches onError (e.g. during hydration), so check on mount too.
+  const url = book.cover_url;
+  // A cover may finish loading before React attaches onLoad (cache, hydration), so check on mount too.
   useEffect(() => {
     const el = img.current;
-    if (el && el.complete && el.naturalWidth === 0) setFailed(true);
-  }, [book.cover_url]);
-  const showImg = book.cover_url && !failed;
+    if (el && el.complete && el.naturalWidth > 1) setLoaded(url);
+  }, [url]);
   const [bg, fg] = TILES[hash(book.id || book.title) % TILES.length];
   return (
     <div className={cn("relative aspect-[2/3] overflow-hidden rounded-lg bg-surface-2 shadow-soft", className)}>
-      {showImg ? (
+      <div className="flex size-full flex-col justify-between p-[9%]" style={{ background: bg, color: fg, containerType: "inline-size" }} role="img" aria-label={`Cover of ${book.title}`}>
+        <span className="line-clamp-6 font-serif font-semibold leading-[1.08]" style={{ fontSize: "clamp(0.65rem, 14cqw, 1.7rem)", overflowWrap: "anywhere", hyphens: "auto" }} lang="en">
+          {book.title}
+        </span>
+        <span className="line-clamp-2 uppercase tracking-widest opacity-80" style={{ fontSize: "clamp(0.45rem, 5cqw, 0.7rem)", overflowWrap: "anywhere" }}>
+          {book.authors.join(", ")}
+        </span>
+      </div>
+      {url && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           ref={img}
-          src={book.cover_url}
-          alt={`Cover of ${book.title}`}
+          src={url}
+          alt=""
+          aria-hidden
           loading={priority ? "eager" : "lazy"}
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-          onLoad={(e) => {
-            // Open Library serves a 1x1 gif for unknown covers.
-            if (e.currentTarget.naturalWidth <= 1) setFailed(true);
-          }}
-          className="size-full object-cover"
+          onLoad={(e) => e.currentTarget.naturalWidth > 1 && setLoaded(url)}
+          className={cn("absolute inset-0 size-full object-cover transition-opacity duration-300", loaded === url ? "opacity-100" : "opacity-0")}
         />
-      ) : (
-        <div className="flex size-full flex-col justify-between p-[9%]" style={{ background: bg, color: fg, containerType: "inline-size" }} role="img" aria-label={`Cover of ${book.title}`}>
-          <span className="line-clamp-6 font-serif font-semibold leading-[1.08]" style={{ fontSize: "clamp(0.65rem, 14cqw, 1.7rem)", overflowWrap: "anywhere", hyphens: "auto" }} lang="en">
-            {book.title}
-          </span>
-          <span className="line-clamp-2 uppercase tracking-widest opacity-80" style={{ fontSize: "clamp(0.45rem, 5cqw, 0.7rem)", overflowWrap: "anywhere" }}>
-            {book.authors.join(", ")}
-          </span>
-        </div>
       )}
     </div>
   );

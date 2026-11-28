@@ -157,7 +157,7 @@ interface PendingUpdate {
 /** Collected operations for one atomic-ish write. */
 export class Tx {
   readonly updates: PendingUpdate[] = [];
-  readonly inserts: { tab: RecordTab; cells: Record<string, CellValue> }[] = [];
+  readonly inserts: { tab: RecordTab; cells: Record<string, CellValue>; raw?: Record<string, CellValue> }[] = [];
   readonly deletes: { tab: RecordTab; ids: string[] }[] = [];
   readonly settings: Record<string, string> = {};
   readonly tz: string;
@@ -183,14 +183,16 @@ export class Tx {
     this.updates.push({ tab, id, patch: p, base: base ? this.ser(tab, base as Partial<RecordOf<T>>) : undefined });
   }
 
-  insert<T extends RecordTab>(tab: T, rec: Partial<RecordOf<T>>): string {
+  /** `raw` cells are written verbatim after serialization. Used when a value couldn't be parsed
+   * (e.g. pages "100%") so the original text is kept in the Sheet instead of being dropped. */
+  insert<T extends RecordTab>(tab: T, rec: Partial<RecordOf<T>>, raw?: Record<string, CellValue>): string {
     const id = (rec as { id?: string }).id || newId();
     const full = { ...rec, id } as Partial<RecordOf<T>>;
     if (tab === "Books") {
       const b = full as Partial<Book>;
       b.updated_at = this.now.toISOString();
     }
-    this.inserts.push({ tab, cells: this.ser(tab, full) });
+    this.inserts.push({ tab, cells: { ...this.ser(tab, full), ...raw }, raw });
     return id;
   }
 
