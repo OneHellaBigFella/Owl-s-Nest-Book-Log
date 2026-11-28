@@ -1,27 +1,28 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "./ui/button";
 
 type Theme = "light" | "dark";
-const system = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+
+function subscribe(cb: () => void) {
+  const mo = new MutationObserver(cb);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  mq.addEventListener("change", cb);
+  return () => { mo.disconnect(); mq.removeEventListener("change", cb); };
+}
+const snapshot = (): Theme => (document.documentElement.dataset.theme as Theme | undefined) ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
 export function ThemeToggle({ className }: { className?: string }) {
-  const [theme, setTheme] = useState<Theme>("light");
-  useEffect(() => {
-    const saved = document.documentElement.dataset.theme as Theme | undefined;
-    setTheme(saved ?? system());
-  }, []);
+  const theme = useSyncExternalStore(subscribe, snapshot, () => "light" as Theme);
   const flip = () => {
     const next: Theme = theme === "dark" ? "light" : "dark";
-    setTheme(next);
     document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem("shelf-theme", next);
-    } catch {}
+    try { localStorage.setItem("shelf-theme", next); } catch {}
   };
   return (
-    <Button variant="ghost" size="icon" onClick={flip} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} className={className}>
+    <Button variant="ghost" size="icon" onClick={flip} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} className={className} suppressHydrationWarning>
       {theme === "dark" ? <Sun className="size-5" /> : <Moon className="size-5" />}
     </Button>
   );

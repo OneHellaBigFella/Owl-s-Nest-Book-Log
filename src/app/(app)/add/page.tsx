@@ -25,10 +25,10 @@ export default function AddPage() {
   // Debounced search-as-you-type; stale responses are ignored.
   useEffect(() => {
     const term = q.trim();
-    if (term.length < 2) { setState({ status: "idle" }); return; }
-    const n = ++seq.current;
-    setState({ status: "loading" });
+    const n = ++seq.current; // also invalidates any in-flight search when the query gets short
+    if (term.length < 2) return;
     const t = setTimeout(async () => {
+      setState({ status: "loading" });
       try {
         const res = await fetch(`/api/openlibrary/search?q=${encodeURIComponent(term)}`);
         const body = await res.json().catch(() => ({}));
@@ -42,6 +42,7 @@ export default function AddPage() {
     return () => clearTimeout(t);
   }, [q]);
 
+  const idle = q.trim().length < 2;
   const onScan = useCallback((isbn: string) => { setScanning(false); setQ(isbn); }, []);
 
   const dupes = useMemo(() => {
@@ -84,10 +85,10 @@ export default function AddPage() {
       </Button>
 
       <div aria-live="polite">
-        {state.status === "loading" && <p className="flex items-center gap-2 text-muted"><Loader2 className="size-4 animate-spin" />Searching Open Library…</p>}
-        {state.status === "error" && <p role="alert" className="rounded-2xl bg-surface-2 px-4 py-3 text-sm text-muted">{state.message} You can still add the book manually.</p>}
-        {state.status === "done" && state.results.length === 0 && <p className="text-muted">No results. Try fewer words, or add it manually above.</p>}
-        {state.status === "done" && state.results.length > 0 && (
+        {!idle && state.status === "loading" && <p className="flex items-center gap-2 text-muted"><Loader2 className="size-4 animate-spin" />Searching Open Library…</p>}
+        {!idle && state.status === "error" && <p role="alert" className="rounded-2xl bg-surface-2 px-4 py-3 text-sm text-muted">{state.message} You can still add the book manually.</p>}
+        {!idle && state.status === "done" && state.results.length === 0 && <p className="text-muted">No results. Try fewer words, or add it manually above.</p>}
+        {!idle && state.status === "done" && state.results.length > 0 && (
           <ul className="divide-y divide-line/60 rounded-card border border-line bg-surface">
             {state.results.map((r) => (
               <li key={r.key}>

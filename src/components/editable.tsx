@@ -16,7 +16,6 @@ export function EditableText({ value, onSave, label, className, placeholder = "A
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  useEffect(() => { if (!editing) setDraft(value); }, [value, editing]);
   useEffect(() => { if (editing) { ref.current?.focus(); ref.current?.select?.(); } }, [editing]);
 
   const commit = () => {
@@ -26,7 +25,7 @@ export function EditableText({ value, onSave, label, className, placeholder = "A
   };
   if (!editing)
     return (
-      <button type="button" onClick={() => setEditing(true)} aria-label={`Edit ${label}`}
+      <button type="button" onClick={() => { setDraft(value); setEditing(true); }} aria-label={`Edit ${label}`}
         className={cn("group -mx-2 inline-flex min-h-9 max-w-full items-start gap-2 rounded-xl px-2 py-1 text-left transition-colors hover:bg-surface-2", className)}>
         <span className={cn("whitespace-pre-wrap break-words", display, !value && "text-muted/70")}>{value || placeholder}</span>
         <Pencil className="mt-1 size-3.5 shrink-0 text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden />

@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Check } from "lucide-react";
@@ -18,26 +18,25 @@ function LogForm() {
   const { data, loading, run } = useData();
   const params = useSearchParams();
   const tz = safeTimeZone(data?.settings.timezone);
-  const [bookId, setBookId] = useState(params.get("book") ?? "");
-  const [date, setDate] = useState("");
+  const [bookPick, setBookPick] = useState(params.get("book") ?? "");
+  const [datePick, setDatePick] = useState("");
   const [time, setTime] = useState("");
   const [minutes, setMinutes] = useState("");
-  const [startPage, setStartPage] = useState("");
+  // null = "not edited": show the default derived from the data (where you last stopped).
+  const [startEdit, setStartEdit] = useState<string | null>(null);
   const [endPage, setEndPage] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
-  useEffect(() => { if (data && !date) setDate(dayKey(new Date(), tz)); }, [data, date, tz]);
-  const books = useMemo(() => (data?.books ?? []).filter((b) => b.status !== "Want to Read" || b.id === bookId).sort((a, b) => (a.status === "Currently Reading" ? -1 : 0) - (b.status === "Currently Reading" ? -1 : 0) || a.title.localeCompare(b.title)), [data, bookId]);
-  useEffect(() => { if (!bookId && books[0]) setBookId(books[0].id); }, [books, bookId]);
-  // Pre-fill the start page from where you last stopped.
-  useEffect(() => {
-    if (!data || !bookId) return;
-    const p = currentPage(bookId, data.sessions);
-    setStartPage(p != null ? String(p) : "");
-    setEndPage("");
-  }, [bookId, data]);
+  const books = useMemo(() => (data?.books ?? []).filter((b) => b.status !== "Want to Read" || b.id === bookPick).sort((a, b) => (a.status === "Currently Reading" ? -1 : 0) - (b.status === "Currently Reading" ? -1 : 0) || a.title.localeCompare(b.title)), [data, bookPick]);
+  const bookId = bookPick || books[0]?.id || "";
+  const date = datePick || dayKey(new Date(), tz);
+  const lastPage = data && bookId ? currentPage(bookId, data.sessions) : null;
+  const startPage = startEdit ?? (lastPage != null ? String(lastPage) : "");
+  const setBookId = (id: string) => { setBookPick(id); setStartEdit(null); setEndPage(""); };
+  const setDate = setDatePick;
+  const setStartPage = setStartEdit;
 
   if (loading || !data) return <div className="animate-pulse mx-auto h-96 max-w-lg rounded-card bg-surface-2" />;
   if (data.books.length === 0) return <Empty title="Add a book first"><Button asChild><Link href="/add">Add a book</Link></Button></Empty>;

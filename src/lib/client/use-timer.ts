@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { elapsedMs, timerFromSettings } from "../domain/timer";
 import { useData } from "./data";
 
-/** Current timer (from Settings) with a live elapsed value that ticks while running. */
+/** Current timer (from Settings) with a live elapsed value that ticks while running.
+ * Elapsed is always computed from the stored start instant, never accumulated. */
 export function useTimer() {
   const { data } = useData();
   const state = useMemo(() => (data ? timerFromSettings(data.settings) : null), [data]);
@@ -11,15 +12,18 @@ export function useTimer() {
   const running = !!state && !state.pausedAt;
   useEffect(() => {
     if (!running) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    const vis = () => document.visibilityState === "visible" && setNow(Date.now());
+    const tick = () => setNow(Date.now());
+    const t = setInterval(tick, 1000);
+    const vis = () => document.visibilityState === "visible" && tick();
     document.addEventListener("visibilitychange", vis);
+    window.addEventListener("focus", tick);
     return () => {
       clearInterval(t);
       document.removeEventListener("visibilitychange", vis);
+      window.removeEventListener("focus", tick);
     };
   }, [running]);
-  const elapsed = state ? elapsedMs(state, new Date(running ? now : Date.now())) : 0;
+  // A paused timer ignores `now` (it ends at the pause), so no clock read is needed while rendering.
+  const elapsed = state ? elapsedMs(state, new Date(now)) : 0;
   return { state, elapsed, running, paused: !!state?.pausedAt };
 }

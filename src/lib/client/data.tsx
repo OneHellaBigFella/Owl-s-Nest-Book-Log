@@ -25,20 +25,32 @@ const DataCtx = createContext<Ctx | null>(null);
 async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; body: T }> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
   if (res.status === 401 && typeof window !== "undefined") {
+    // A full navigation on purpose: it drops all in-memory state along with the dead session.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
   }
   return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as T };
 }
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<Data | null>(null);
+  const [data, setDataState] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const pendingRef = useRef(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const lastLoad = useRef(0);
+  /** Always the latest data, updated synchronously so back-to-back taps build on each other. */
   const dataRef = useRef<Data | null>(null);
-  dataRef.current = data;
+  const runRef = useRef<Ctx["run"] | null>(null);
+
+  const setData = useCallback((next: Data | null) => {
+    dataRef.current = next;
+    setDataState(next);
+  }, []);
+  const bump = useCallback((delta: number) => {
+    pendingRef.current += delta;
+    setPending(pendingRef.current);
+  }, []);
 
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
     if (pendingRef.current > 0) return; // don't clobber optimistic state
@@ -53,9 +65,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     } catch {
       if (!opts?.quiet || !dataRef.current) setError("You appear to be offline.");
     }
-  }, []);
+  }, [setData]);
 
   useEffect(() => {
+    // Initial load; state is only set after the fetch resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
     const onFocus = () => Date.now() - lastLoad.current > 15_000 && void refresh({ quiet: true });
     const onVis = () => document.visibilityState === "visible" && onFocus();
@@ -85,26 +99,24 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       toast.error(e instanceof Error ? e.message : "Couldn't do that.");
       return false;
     }
-    // Optimistic apply.
-    pendingRef.current++;
-    setPending(pendingRef.current);
-    setData((d) => (d ? applyChanges(d, plan.changes, now) : d));
+    // Optimistic apply, on top of whatever earlier taps already changed.
+    bump(1);
+    setData(applyChanges(current, plan.changes, now));
 
-    const result = new Promise<boolean>((resolve) => {
+    return new Promise<boolean>((resolve) => {
       queue.current = queue.current.then(async () => {
         try {
           const r = await api<{ data?: Data; error?: string; code?: string; undo?: OpInput | null; message?: string | null }>(
             "/api/mutate",
             { method: "POST", body: JSON.stringify(parsed.data) },
           );
-          pendingRef.current--;
-          setPending(pendingRef.current);
+          bump(-1);
           if (r.ok && r.body.data) {
             if (pendingRef.current === 0) setData(r.body.data);
             const undo = r.body.undo;
             const msg = opts?.toast ?? r.body.message;
             if (!opts?.silent && msg) {
-              toast(msg, undo ? { action: { label: "Undo", onClick: () => void run(undo, { toast: "Undone" }) }, duration: 8000 } : {});
+              toast(msg, undo ? { action: { label: "Undo", onClick: () => void runRef.current?.(undo, { toast: "Undone" }) }, duration: 8000 } : {});
             }
             resolve(true);
           } else {
@@ -114,16 +126,18 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             resolve(false);
           }
         } catch {
-          pendingRef.current--;
-          setPending(pendingRef.current);
+          bump(-1);
           toast.error("Couldn't reach the server. Reverted.");
           void refresh();
           resolve(false);
         }
       });
     });
-    return result;
-  }, [refresh]);
+  }, [refresh, bump, setData]);
+
+  useEffect(() => {
+    runRef.current = run;
+  }, [run]);
 
   const value = useMemo<Ctx>(
     () => ({ data, loading: !data && !error, error, refresh, run, pending }),

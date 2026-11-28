@@ -24,15 +24,12 @@ function Library() {
     q: params.get("q") ?? "",
   }));
   const [sort, setSort] = useState<SortKey>("recent");
-  const [view, setView] = useState<"grid" | "list">("grid");
+  // Safe to read localStorage here: nothing view-dependent renders until the data has loaded on the client.
+  const [view, setView] = useState<"grid" | "list">(() => {
+    try { const v = typeof window === "undefined" ? null : localStorage.getItem("shelf-view"); return v === "list" ? "list" : "grid"; } catch { return "grid"; }
+  });
   const [more, setMore] = useState(false);
 
-  useEffect(() => {
-    try {
-      const v = localStorage.getItem("shelf-view");
-      if (v === "grid" || v === "list") setView(v);
-    } catch {}
-  }, []);
   useEffect(() => {
     if (params.get("focus")) {
       searchRef.current?.focus();
@@ -45,7 +42,7 @@ function Library() {
   };
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setFilters((f) => ({ ...f, [k]: v }));
 
-  const books = data?.books ?? [];
+  const books = useMemo(() => data?.books ?? [], [data]);
   const counts = useMemo(() => countByStatus(books), [books]);
   const tags = useMemo(() => allTags(books), [books]);
   const years = useMemo(() => allYears(books), [books]);

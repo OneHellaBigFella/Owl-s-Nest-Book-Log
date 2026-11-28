@@ -9,7 +9,7 @@ import { bookStats, currentPage, progress, readsForBook, displayStatus } from "@
 import { formatMinutes } from "@/lib/domain/timer";
 import { sessionsFor } from "@/lib/client/selectors";
 import { FORMATS, READ_STATUSES } from "@/lib/schema";
-import type { Book, Row } from "@/lib/models";
+import type { Book } from "@/lib/models";
 import type { BookInput } from "@/lib/ops";
 import { dayKey, safeTimeZone } from "@/lib/time";
 import { Button } from "@/components/ui/button";
