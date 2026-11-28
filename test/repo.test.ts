@@ -132,3 +132,26 @@ describe("SupabaseDriver scoping", () => {
     expect(up.args[0]).toEqual([{ user_id: "user-1", key: "timezone", value: "UTC" }]);
   });
 });
+
+describe("wipe", () => {
+  it("deletes everything a person has", async () => {
+    const r = repo();
+    await r.mutate((tx) => {
+      tx.insert("Books", { id: "b1", title: "Dune" });
+      tx.insert("Sessions", { id: "s1", book_id: "b1", duration_minutes: 5 });
+      tx.setSetting("yearly_book_goal", "40");
+    });
+    await r.driver.wipe();
+    const d = await r.load();
+    expect([d.books.length, d.reads.length, d.sessions.length]).toEqual([0, 0, 0]);
+    expect(d.settings.yearly_book_goal).toBe("24"); // back to the default
+  });
+});
+
+describe("Supabase driver table names", () => {
+  it("uses the shelf_ prefix so it can share a project with other apps", async () => {
+    const { calls, client } = fakeClient();
+    await new SupabaseDriver(client, "u").readAll();
+    expect(new Set(calls.map((c) => c.table))).toEqual(new Set(["shelf_books", "shelf_reads", "shelf_sessions", "shelf_settings"]));
+  });
+});

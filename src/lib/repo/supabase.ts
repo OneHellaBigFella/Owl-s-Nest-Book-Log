@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Book, Read, RecordTab, Session } from "../models";
-import { TABLE_OF, type Driver, type RawDb } from "./types";
+import { DbError } from "./errors";
+import { SETTINGS_TABLE, TABLE_OF, type Driver, type RawDb } from "./types";
 
 const PAGE = 1000;
 const CHUNK = 500;
@@ -36,14 +37,6 @@ export function toDb(tab: RecordTab, r: Record<string, unknown>): Record<string,
   return out;
 }
 
-class DbError extends Error {
-  constructor(
-    message: string,
-    public code?: string,
-  ) {
-    super(message);
-  }
-}
 const check = (error: { message: string; code?: string } | null) => {
   if (error) throw new DbError(error.message, error.code);
 };
@@ -80,7 +73,7 @@ export class SupabaseDriver implements Driver {
       this.all<Book>("Books"),
       this.all<Read>("Reads"),
       this.all<Session>("Sessions"),
-      this.sb.from("settings").select("key,value").eq("user_id", this.userId),
+      this.sb.from(SETTINGS_TABLE).select("key,value").eq("user_id", this.userId),
     ]);
     check(settings.error);
     return { books, reads, sessions, settings: Object.fromEntries((settings.data ?? []).map((s) => [s.key, s.value ?? ""])) };
@@ -102,8 +95,14 @@ export class SupabaseDriver implements Driver {
       check((await this.sb.from(TABLE_OF[tab]).delete().eq("user_id", this.userId).in("id", ids.slice(i, i + CHUNK))).error);
   }
 
+  /** Delete everything this user has in Shelf (books cascade to reads and sessions). Their account stays. */
+  async wipe() {
+    check((await this.sb.from(TABLE_OF.Books).delete().eq("user_id", this.userId)).error);
+    check((await this.sb.from(SETTINGS_TABLE).delete().eq("user_id", this.userId)).error);
+  }
+
   async upsertSettings(values: Record<string, string>) {
     const rows = Object.entries(values).map(([key, value]) => ({ user_id: this.userId, key, value }));
-    check((await this.sb.from("settings").upsert(rows, { onConflict: "user_id,key" })).error);
+    check((await this.sb.from(SETTINGS_TABLE).upsert(rows, { onConflict: "user_id,key" })).error);
   }
 }

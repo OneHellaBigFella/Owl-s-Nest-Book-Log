@@ -1,34 +1,26 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { RecordTab } from "../models";
 import type { Driver, RawDb } from "./types";
 
 const KEY = { Books: "books", Reads: "reads", Sessions: "sessions" } as const;
 const clone = <T>(v: T): T => structuredClone(v);
+const empty = (): RawDb => ({ books: [], reads: [], sessions: [], settings: {} });
 
-/** Where local development keeps its data. Deliberately OUTSIDE the project folder:
- * inside it, the dev server would see every write as a source change and reload the page forever. */
-export const devDbFile = () => process.env.DEV_DB_FILE ?? path.join(os.homedir(), ".shelf-dev", "dev-db.json");
+export interface Persistence {
+  load(): RawDb | null;
+  save(db: RawDb): void;
+}
 
-/** In-memory driver (tests) with optional JSON-file persistence (local development without Supabase). */
+/** In-memory driver. Used by tests, and (with localStorage persistence) for local development without Supabase. */
 export class MemoryDriver implements Driver {
-  private db: RawDb = { books: [], reads: [], sessions: [], settings: {} };
+  private db: RawDb = empty();
 
-  constructor(private file?: string) {
-    if (file && fs.existsSync(file)) {
-      try {
-        this.db = { ...this.db, ...JSON.parse(fs.readFileSync(file, "utf8")) };
-      } catch {
-        /* start empty */
-      }
-    }
+  constructor(private persist?: Persistence) {
+    const saved = persist?.load();
+    if (saved) this.db = { ...empty(), ...saved };
   }
 
   private save() {
-    if (!this.file) return;
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, JSON.stringify(this.db, null, 1));
+    this.persist?.save(this.db);
   }
 
   async readAll() {
@@ -53,8 +45,31 @@ export class MemoryDriver implements Driver {
     }
     this.save();
   }
+  async wipe() {
+    this.db = empty();
+    this.save();
+  }
   async upsertSettings(values: Record<string, string>) {
     Object.assign(this.db.settings, values);
     this.save();
   }
 }
+
+/** Persists to localStorage (browser only; errors are ignored, e.g. private mode). */
+export const localStoragePersistence = (key = "shelf-local-db"): Persistence => ({
+  load() {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as RawDb) : null;
+    } catch {
+      return null;
+    }
+  },
+  save(db) {
+    try {
+      localStorage.setItem(key, JSON.stringify(db));
+    } catch {
+      /* ignore */
+    }
+  },
+});

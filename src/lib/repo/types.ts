@@ -19,6 +19,10 @@ export interface Driver {
   update(tab: RecordTab, id: string, patch: Record<string, unknown>): Promise<void>;
   remove(tab: RecordTab, ids: string[]): Promise<void>;
   upsertSettings(values: Record<string, string>): Promise<void>;
+  /** Delete everything this user has. */
+  wipe(): Promise<void>;
 }
 
-export const TABLE_OF = { Books: "books", Reads: "reads", Sessions: "sessions" } as const satisfies Record<RecordTab, string>;
+/** Prefixed so Shelf can share a Supabase project with other apps without clashing. */
+export const TABLE_OF = { Books: "shelf_books", Reads: "shelf_reads", Sessions: "shelf_sessions" } as const satisfies Record<RecordTab, string>;
+export const SETTINGS_TABLE = "shelf_settings";

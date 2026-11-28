@@ -78,7 +78,7 @@ function LogForm() {
       <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" aria-label="Note" />
       {future && <p className="text-sm text-danger">That date is in the future.</p>}
       <Button type="submit" size="lg" className="w-full" disabled={!valid || saving || future}>{saving ? "Saving…" : "Log session"}</Button>
-      {done && <p role="status" className="flex items-center gap-2 text-sm text-good"><Check className="size-4" />Saved. <Link href={`/book/${done}`} className="underline">View book</Link></p>}
+      {done && <p role="status" className="flex items-center gap-2 text-sm text-good"><Check className="size-4" />Saved. <Link href={`/book?id=${done}`} className="underline">View book</Link></p>}
     </form>
   );
 }

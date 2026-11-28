@@ -1,12 +1,15 @@
 /**
  * Open Library search (https://openlibrary.org/developers/api). Free, no key.
- * Called from the server (search route + importer) with a descriptive
- * User-Agent and a short timeout, so a slow Open Library never blocks the app.
+ * Called straight from the browser (search, scanner) and from the importer, with a short timeout,
+ * so a slow Open Library never blocks the app. Node callers also send a descriptive User-Agent
+ * (browsers can't, and setting one would trigger a CORS preflight).
  */
 import { z } from "zod";
 import type { BookInput } from "./ops";
 
 export const OL_USER_AGENT = "Shelf/1.0 (personal reading tracker; +https://github.com/OneHellaBigFella/Owl-s-Nest-Book-Log)";
+/** Only Node (the importer) sets a User-Agent. */
+const olHeaders = (): Record<string, string> => (typeof window === "undefined" ? { "User-Agent": OL_USER_AGENT, Accept: "application/json" } : { Accept: "application/json" });
 const FIELDS = [
   "key", "title", "subtitle", "author_name", "first_publish_year", "isbn", "cover_i", "number_of_pages_median",
   "publisher", "language", "cover_edition_key", "edition_count",
@@ -101,7 +104,7 @@ export async function searchOpenLibrary(
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 6000);
   try {
     const res = await (opts.fetchImpl ?? fetch)(url, {
-      headers: { "User-Agent": OL_USER_AGENT, Accept: "application/json" },
+      headers: olHeaders(),
       signal: ctrl.signal,
     });
     if (!res.ok) throw new OpenLibraryError(`Open Library returned ${res.status}`);
@@ -153,7 +156,7 @@ export async function fetchEdition(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 6000);
   try {
-    const res = await (opts.fetchImpl ?? fetch)(url, { headers: { "User-Agent": OL_USER_AGENT, Accept: "application/json" }, signal: ctrl.signal, redirect: "follow" });
+    const res = await (opts.fetchImpl ?? fetch)(url, { headers: olHeaders(), signal: ctrl.signal, redirect: "follow" });
     if (!res.ok) return null;
     const e = editionSchema.parse(await res.json());
     const clean = (x: string) => x.replace(/\s+/g, " ").trim();

@@ -1,12 +1,12 @@
 -- Shelf: per-user reading data.
--- Run once in the Supabase dashboard (SQL Editor -> New query -> paste -> Run),
--- or with `supabase db push` if you use the Supabase CLI.
+-- Run once in your Supabase project: Dashboard -> SQL Editor -> New query -> paste -> Run. Safe to run again.
+-- Tables are prefixed shelf_ so they sit next to your other apps' tables without clashing.
 --
 -- Every table is owned by a user (user_id) and protected by Row Level Security:
 -- a signed-in user can only ever see, add, change or delete their own rows,
 -- enforced by Postgres itself, not just by the app.
 
-create table if not exists public.books (
+create table if not exists public.shelf_books (
   user_id        uuid not null default auth.uid() references auth.users (id) on delete cascade,
   id             uuid not null default gen_random_uuid(),
   created_at     timestamptz not null default clock_timestamp(),
@@ -38,7 +38,7 @@ create table if not exists public.books (
   primary key (user_id, id)
 );
 
-create table if not exists public.reads (
+create table if not exists public.shelf_reads (
   user_id        uuid not null default auth.uid() references auth.users (id) on delete cascade,
   id             uuid not null default gen_random_uuid(),
   created_at     timestamptz not null default clock_timestamp(),
@@ -47,10 +47,10 @@ create table if not exists public.reads (
   date_finished  date,
   status         text check (status in ('Currently Reading', 'Paused', 'Read', 'Did Not Finish')),
   primary key (user_id, id),
-  foreign key (user_id, book_id) references public.books (user_id, id) on delete cascade
+  foreign key (user_id, book_id) references public.shelf_books (user_id, id) on delete cascade
 );
 
-create table if not exists public.sessions (
+create table if not exists public.shelf_sessions (
   user_id          uuid not null default auth.uid() references auth.users (id) on delete cascade,
   id               uuid not null default gen_random_uuid(),
   created_at       timestamptz not null default clock_timestamp(),
@@ -64,31 +64,31 @@ create table if not exists public.sessions (
   location         text not null default '' check (char_length(location) <= 500),
   note             text not null default '' check (char_length(note) <= 20000),
   primary key (user_id, id),
-  foreign key (user_id, book_id) references public.books (user_id, id) on delete cascade
+  foreign key (user_id, book_id) references public.shelf_books (user_id, id) on delete cascade
 );
 
-create table if not exists public.settings (
+create table if not exists public.shelf_settings (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   key     text not null check (char_length(key) between 1 and 100),
   value   text not null default '' check (char_length(value) <= 1000),
   primary key (user_id, key)
 );
 
-create index if not exists books_user_created_idx    on public.books (user_id, created_at);
-create index if not exists reads_user_book_idx       on public.reads (user_id, book_id);
-create index if not exists sessions_user_book_idx    on public.sessions (user_id, book_id);
-create index if not exists sessions_user_started_idx on public.sessions (user_id, started_at);
+create index if not exists shelf_books_user_created_idx    on public.shelf_books (user_id, created_at);
+create index if not exists shelf_reads_user_book_idx       on public.shelf_reads (user_id, book_id);
+create index if not exists shelf_sessions_user_book_idx    on public.shelf_sessions (user_id, book_id);
+create index if not exists shelf_sessions_user_started_idx on public.shelf_sessions (user_id, started_at);
 
 -- Row Level Security: own rows only.
-alter table public.books    enable row level security;
-alter table public.reads    enable row level security;
-alter table public.sessions enable row level security;
-alter table public.settings enable row level security;
+alter table public.shelf_books    enable row level security;
+alter table public.shelf_reads    enable row level security;
+alter table public.shelf_sessions enable row level security;
+alter table public.shelf_settings enable row level security;
 
 do $$
 declare t text;
 begin
-  foreach t in array array['books', 'reads', 'sessions', 'settings'] loop
+  foreach t in array array['shelf_books', 'shelf_reads', 'shelf_sessions', 'shelf_settings'] loop
     execute format('drop policy if exists "own rows" on public.%I', t);
     execute format(
       'create policy "own rows" on public.%I for all to authenticated

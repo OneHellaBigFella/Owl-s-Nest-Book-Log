@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Play, Plus, Trash2 } from "lucide-react";
 import { useData } from "@/lib/client/data";
 import { useTimer } from "@/lib/client/use-timer";
@@ -25,7 +26,15 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 );
 
 export default function BookPage() {
-  const { id } = useParams<{ id: string }>();
+  return (
+    <Suspense fallback={<div className="animate-pulse space-y-4"><div className="h-64 rounded-card bg-surface-2" /></div>}>
+      <BookView />
+    </Suspense>
+  );
+}
+
+function BookView() {
+  const id = useSearchParams().get("id") ?? "";
   const { data, loading, run } = useData();
   const timer = useTimer();
   const router = useRouter();

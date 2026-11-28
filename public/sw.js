@@ -1,5 +1,5 @@
 /* Shelf service worker: makes the app installable and keeps the shell + covers
- * available offline. Data is NEVER cached here (it comes from the Sheet). */
+ * available offline. Data is NEVER cached here (it comes straight from Supabase, a different origin). */
 const SHELL = "shelf-shell-v1";
 const COVERS = "shelf-covers-v1";
 

@@ -5,7 +5,7 @@
  *                     [--dry-run] [--no-lookup] [--covers]
  *
  *  --user        email of the (already signed-up) account to import into. Needs SUPABASE_SERVICE_ROLE_KEY.
- *                Without Supabase configured, imports into the local development database instead.
+ *                (Also needs NEXT_PUBLIC_SUPABASE_URL. Put both in .env.local; never commit them.)
  *  --dry-run     show exactly what would happen, write nothing
  *  --no-lookup   don't call Open Library (cut-off titles stay as they are)
  *  --covers      also look up covers for books that have none (~0.4s per book)
@@ -15,7 +15,6 @@
  */
 import fs from "node:fs";
 import { createClient } from "@supabase/supabase-js";
-import { MemoryDriver, devDbFile } from "../src/lib/repo/memory";
 import { ConflictError, Repo } from "../src/lib/repo/repo";
 import { SupabaseDriver } from "../src/lib/repo/supabase";
 import { fetchEdition, searchOpenLibrary } from "../src/lib/openlibrary";
@@ -37,11 +36,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function openTarget(): Promise<Repo> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
-    const file = devDbFile();
-    console.log(`Target: local development database (${file})${dryRun ? "  [dry run]" : ""}`);
-    return new Repo(new MemoryDriver(file));
-  }
+  if (!url || !key) throw new Error("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (in .env.local) to import into an account.");
   const email = value("--user")?.trim().toLowerCase();
   if (!email) throw new Error("Pass --user <email>: the account to import into. (Sign up in the app first.)");
   const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });

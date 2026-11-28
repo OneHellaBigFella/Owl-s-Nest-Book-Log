@@ -3,7 +3,7 @@ import { MemoryDriver } from "@/lib/repo/memory";
 import { Repo } from "@/lib/repo/repo";
 import { applyChanges, opSchema, planOp, OpError, type OpInput } from "@/lib/ops";
 import type { Data } from "@/lib/models";
-import { applyToTx } from "@/lib/server/store.apply";
+import { applyToTx } from "@/lib/repo/apply";
 
 const NOW = new Date("2026-11-28T15:00:00Z");
 

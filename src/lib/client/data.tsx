@@ -1,19 +1,25 @@
 "use client";
 /**
  * Client data layer. One in-memory copy of the signed-in user's data; every action is an
- * "op" that is applied optimistically with the SAME planOp the server runs,
- * then confirmed (or rolled back) by the server. Writes are serialised so
- * rapid taps can't race each other.
+ * "op" that is applied optimistically (planOp), then saved to the database with the same
+ * planOp against freshly read data, which also catches edits made on another device.
+ * Writes are serialised so rapid taps can't race each other.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { Data } from "../models";
-import { applyChanges, opSchema, planOp, type OpInput } from "../ops";
+import type { Repo } from "../repo/repo";
+import { applyChanges, opSchema, planOp, type OpInput, type PlanResult } from "../ops";
+import { applyToTx } from "../repo/apply";
+import { ConflictError, friendlyError } from "../repo/errors";
+import { makeRepo } from "./make-repo";
+import type { AppUser } from "./auth";
 
 interface Ctx {
   data: Data | null;
   loading: boolean;
-  user: { id: string; email: string } | null;
+  user: AppUser;
+  repo: Repo;
   error: string | null;
   refresh: (opts?: { quiet?: boolean }) => Promise<void>;
   /** Run an op optimistically. Resolves true if the server accepted it. */
@@ -23,21 +29,11 @@ interface Ctx {
 
 const DataCtx = createContext<Ctx | null>(null);
 
-async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; body: T }> {
-  const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
-  if (res.status === 401 && typeof window !== "undefined") {
-    // A full navigation on purpose: it drops all in-memory state along with the dead session.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
-  }
-  return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as T };
-}
-
-export function DataProvider({ children }: { children: React.ReactNode }) {
+export function DataProvider({ user, children }: { user: AppUser; children: React.ReactNode }) {
+  const repo = useMemo(() => makeRepo(user), [user]);
   const [data, setDataState] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
-  const [user, setUser] = useState<Ctx["user"]>(null);
   const pendingRef = useRef(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const lastLoad = useRef(0);
@@ -57,18 +53,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
     if (pendingRef.current > 0) return; // don't clobber optimistic state
     try {
-      const r = await api<Data & { error?: string; user?: Ctx["user"] }>("/api/data");
+      const fresh = await repo.load();
       if (pendingRef.current > 0) return;
-      if (r.ok) {
-        setData(r.body);
-        setUser(r.body.user ?? null);
-        setError(null);
-        lastLoad.current = Date.now();
-      } else if (!opts?.quiet || !dataRef.current) setError(r.body.error ?? "Couldn't load your library.");
-    } catch {
-      if (!opts?.quiet || !dataRef.current) setError("You appear to be offline.");
+      setData(fresh);
+      setError(null);
+      lastLoad.current = Date.now();
+    } catch (e) {
+      if (!opts?.quiet || !dataRef.current) setError(friendlyError(e));
     }
-  }, [setData]);
+  }, [repo, setData]);
 
   useEffect(() => {
     // Initial load; state is only set after the fetch resolves.
@@ -109,34 +102,34 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return new Promise<boolean>((resolve) => {
       queue.current = queue.current.then(async () => {
         try {
-          const r = await api<{ data?: Data; error?: string; code?: string; undo?: OpInput | null; message?: string | null }>(
-            "/api/mutate",
-            { method: "POST", body: JSON.stringify(parsed.data) },
-          );
+          // Same planOp as above, but against freshly read data, then written to the database.
+          const { data: fresh, result } = await repo.mutate((tx): PlanResult => {
+            const p = planOp(tx.data, parsed.data, new Date());
+            applyToTx(tx, p.changes);
+            return p;
+          });
           bump(-1);
-          if (r.ok && r.body.data) {
-            if (pendingRef.current === 0) setData(r.body.data);
-            const undo = r.body.undo;
-            const msg = opts?.toast ?? r.body.message;
-            if (!opts?.silent && msg) {
-              toast(msg, undo ? { action: { label: "Undo", onClick: () => void runRef.current?.(undo, { toast: "Undone" }) }, duration: 8000 } : {});
-            }
-            resolve(true);
-          } else {
-            if (r.body.data) setData(r.body.data);
-            else if (pendingRef.current === 0) void refresh();
-            toast.error(r.body.error ?? "Couldn't save that. Reverted.");
-            resolve(false);
+          if (pendingRef.current === 0) setData(fresh);
+          const undo = result.undo;
+          const msg = opts?.toast ?? result.message;
+          if (!opts?.silent && msg) {
+            toast(msg, undo ? { action: { label: "Undo", onClick: () => void runRef.current?.(undo, { toast: "Undone" }) }, duration: 8000 } : {});
           }
-        } catch {
+          resolve(true);
+        } catch (e) {
           bump(-1);
-          toast.error("Couldn't reach the server. Reverted.");
-          void refresh();
+          toast.error(e instanceof ConflictError || e instanceof Error ? friendlyError(e) : "Couldn't save that. Reverted.");
+          // Show what the database really holds now.
+          try {
+            setData(await repo.load());
+          } catch {
+            void refresh();
+          }
           resolve(false);
         }
       });
     });
-  }, [refresh, bump, setData]);
+  }, [repo, refresh, bump, setData]);
 
   useEffect(() => {
     runRef.current = run;
@@ -152,8 +145,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [data]);
 
   const value = useMemo<Ctx>(
-    () => ({ data, loading: !data && !error, user, error, refresh, run, pending }),
-    [data, user, error, refresh, run, pending],
+    () => ({ data, loading: !data && !error, user, error, refresh, run, pending, repo }),
+    [data, user, error, refresh, run, pending, repo],
   );
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

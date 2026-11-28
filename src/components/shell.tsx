@@ -6,6 +6,7 @@ import { BarChart3, BookOpen, Home, Library, Plus, TimerReset, UserRound } from 
 import { Toaster } from "sonner";
 import { MotionConfig } from "framer-motion";
 import { DataProvider, useData } from "@/lib/client/data";
+import type { AppUser } from "@/lib/client/auth";
 import { cn } from "@/lib/cn";
 import { ThemeToggle } from "./theme";
 import { MiniTimer } from "./mini-timer";
@@ -61,10 +62,10 @@ function Banner() {
   return null;
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ user, children }: { user: AppUser; children: React.ReactNode }) {
   const path = usePathname();
   return (
-    <DataProvider>
+    <DataProvider user={user}>
       <MotionConfig reducedMotion="user">
       <Shortcuts />
       <div className="mx-auto flex min-h-dvh max-w-[1400px]">

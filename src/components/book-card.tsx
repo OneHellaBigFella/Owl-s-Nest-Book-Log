@@ -8,7 +8,7 @@ import { StatusPill } from "./book-bits";
 
 export function BookTile({ book, priority }: { book: Book; priority?: boolean }) {
   return (
-    <Link href={`/book/${book.id}`} className="group block rounded-2xl outline-offset-4">
+    <Link href={`/book?id=${book.id}`} className="group block rounded-2xl outline-offset-4">
       <Cover book={book} priority={priority} className="w-full transition-transform duration-300 group-hover:-translate-y-1 group-active:scale-[0.98]" />
       <p className="mt-2 line-clamp-2 text-sm font-medium leading-snug">{book.title}</p>
       <p className="line-clamp-1 text-xs text-muted">{book.authors.join(", ") || "Unknown author"}</p>
@@ -18,7 +18,7 @@ export function BookTile({ book, priority }: { book: Book; priority?: boolean })
 
 export function BookRow({ book }: { book: Book }) {
   return (
-    <Link href={`/book/${book.id}`} className="flex items-center gap-4 rounded-2xl p-2 transition-colors hover:bg-surface-2 active:bg-surface-2">
+    <Link href={`/book?id=${book.id}`} className="flex items-center gap-4 rounded-2xl p-2 transition-colors hover:bg-surface-2 active:bg-surface-2">
       <Cover book={book} className="w-12 shrink-0 rounded-md" />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{book.title}</p>
