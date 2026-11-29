@@ -77,7 +77,7 @@ export default function TimerPage() {
       { toast: finish ? `Finished “${book.title}”` : "Session saved" },
     );
     setSaving(false);
-    if (ok) router.push(`/book/${book.id}`);
+    if (ok) router.push(`/book?id=${book.id}`);
   };
 
   const sp = state.startPage ?? (startPageIn === "" ? null : Number(startPageIn));
@@ -87,7 +87,7 @@ export default function TimerPage() {
 
   return (
     <div className="mx-auto flex min-h-[70dvh] max-w-md flex-col items-center gap-8 pt-2 text-center md:pt-8">
-      <Link href={`/book/${book.id}`} className="flex flex-col items-center gap-4">
+      <Link href={`/book?id=${book.id}`} className="flex flex-col items-center gap-4">
         <Cover book={book} className={stopping ? "hidden w-32 md:block md:w-40" : "w-32 md:w-40"} priority />
         <div>
           <h1 className="font-serif text-2xl font-semibold leading-tight">{book.title}</h1>

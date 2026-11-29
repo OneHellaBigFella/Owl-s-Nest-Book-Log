@@ -8,9 +8,8 @@ import { findHardcover, hardcoverTags, mergeHardcover, parseHardcoverCsv } from 
 import { completeTitle, findCover, recoverTitle, type OLClient } from "@/lib/import/recover";
 import { applyPlan, planImport, type LookupResult } from "@/lib/import/plan";
 import { stableId } from "@/lib/import/common";
-import { LocalBackend } from "@/lib/sheets/local";
-import { Store } from "@/lib/sheets/store";
-import { setupSheet } from "@/lib/sheets/setup";
+import { MemoryDriver } from "@/lib/repo/memory";
+import { Repo } from "@/lib/repo/repo";
 import type { OLResult } from "@/lib/openlibrary";
 
 // ---------------------------------------------------------------- fixture
@@ -214,24 +213,23 @@ describe("title recovery", () => {
 // ---------------------------------------------------------------- plan + store
 
 async function sheet() {
-  const backend = new LocalBackend(null);
-  await setupSheet(backend);
-  return { backend, store: new Store(backend, { cacheMs: 0 }) };
+  const store = new Repo(new MemoryDriver());
+  return { store };
 }
-const importOnce = async (store: Store, rows: Row[], lookups = new Map<string, LookupResult>()) => {
+const importOnce = async (store: Repo, rows: Row[], lookups = new Map<string, LookupResult>()) => {
   const parsed = await parse(rows);
-  const data = await store.load({ fresh: true });
+  const data = await store.load();
   const plan = planImport(parsed, data, lookups);
   if (plan.inserts.length || plan.updates.length) await store.mutate((tx) => applyPlan(tx, plan));
   return plan;
 };
 
-describe("import into the Sheet", () => {
+describe("import into the database", () => {
   it("imports books, read-throughs and one summary session per book", async () => {
     const { store } = await sheet();
     const plan = await importOnce(store, ROWS);
     expect(plan.inserts).toHaveLength(ROWS.length);
-    const d = await store.load({ fresh: true });
+    const d = await store.load();
     expect(d.books).toHaveLength(ROWS.length);
     expect(d.reads).toHaveLength(8); // 9 rows − 1 "To read"... + 1 re-read − 1 more "To read"
     expect(d.sessions.map((s) => [s.duration_minutes, s.note, s.started_at])).toEqual(expect.arrayContaining([[117, "imported total", null], [630, "imported total", null]]));
@@ -240,23 +238,23 @@ describe("import into the Sheet", () => {
     expect(unrated.rating).toBeNull();
   });
 
-  it("keeps unparsable text in the cell: the app sees it as an issue and shows no value", async () => {
+  it("leaves a non-numeric page count blank (and flags it) instead of storing text in a number column", async () => {
     const { store } = await sheet();
-    await importOnce(store, ROWS);
-    const b = (await store.load({ fresh: true })).books.find((x) => x.title.startsWith("Psychology"))!;
+    const plan = await importOnce(store, ROWS);
+    const b = (await store.load()).books.find((x) => x.title.startsWith("Psychology"))!;
     expect(b.pages).toBeNull();
-    expect(b._issues.pages).toBe("100%");
+    expect(plan.flagged.find((f) => f.title.startsWith("Psychology"))?.flags.some((f) => f.code === "pages_text")).toBe(true);
   });
 
   it("is safe to re-run: no duplicates, nothing changes", async () => {
-    const { store, backend } = await sheet();
+    const { store } = await sheet();
     await importOnce(store, ROWS);
-    const before = JSON.stringify(backend.snapshot());
+    const before = JSON.stringify(await store.driver.readAll());
     const plan = await importOnce(store, ROWS);
     expect(plan.inserts).toHaveLength(0);
     expect(plan.updates).toHaveLength(0);
     expect(plan.skipped).toHaveLength(ROWS.length);
-    expect(JSON.stringify(backend.snapshot())).toBe(before);
+    expect(JSON.stringify(await store.driver.readAll())).toBe(before);
   });
 
   it("never overwrites your own edits on a re-run", async () => {
@@ -267,9 +265,9 @@ describe("import into the Sheet", () => {
     const hc = parseHardcoverCsv(HC);
     const parsed = await parse(ROWS);
     for (const p of parsed) { const h = findHardcover(p, hc); if (h) mergeHardcover(p, h); }
-    const plan = planImport(parsed, await store.load({ fresh: true }), new Map());
+    const plan = planImport(parsed, await store.load(), new Map());
     if (plan.updates.length) await store.mutate((tx) => applyPlan(tx, plan));
-    const b = (await store.load({ fresh: true })).books.find((x) => x.id === id)!;
+    const b = (await store.load()).books.find((x) => x.id === id)!;
     expect(b).toMatchObject({ rating: 5, review: "My new thoughts", status: "Want to Read", title: "All About Love (renamed)", tags: [] });
     // Metadata (not user content) may be completed from Hardcover: publisher was blank, so it is now filled.
     expect(b.publisher).toBe("Other House");
@@ -282,7 +280,7 @@ describe("import into the Sheet", () => {
     const recovered = new Map<string, LookupResult>([[cut.id, { recovery: { ok: true, title: "The Case Against the Sexual Revolution: A New Guide to Sex in the 21st Century", result: ol({ key: "/works/OL9W", coverId: 7 }) } }]]);
     const plan = await importOnce(store, ROWS, recovered);
     expect(plan.updates).toHaveLength(1);
-    let b = (await store.load({ fresh: true })).books.find((x) => x.id === cut.id)!;
+    let b = (await store.load()).books.find((x) => x.id === cut.id)!;
     expect(b.title).toMatch(/21st Century$/);
     expect(b.cover_url).toContain("7-L.jpg");
 
@@ -291,7 +289,7 @@ describe("import into the Sheet", () => {
     await store.mutate((tx) => tx.update("Books", other.id, { title: "Dune (my copy)" }));
     const map = new Map<string, LookupResult>([[other.id, { recovery: { ok: true, title: "Dune: Something Else", result: ol({}) } }]]);
     await importOnce(store, ROWS, map);
-    b = (await store.load({ fresh: true })).books.find((x) => x.id === other.id)!;
+    b = (await store.load()).books.find((x) => x.id === other.id)!;
     expect(b.title).toBe("Dune (my copy)");
   });
 
@@ -302,8 +300,8 @@ describe("import into the Sheet", () => {
       tx.insert("Books", { id: "hand-2", title: "Something", authors: ["X"], isbn13: "9781509549993" });
     });
     const plan = await importOnce(store, ROWS);
-    expect(plan.skipped.map((s) => s.reason).filter((r) => r.startsWith("already in your Sheet"))).toHaveLength(2);
-    expect((await store.load({ fresh: true })).books).toHaveLength(ROWS.length); // 2 added by hand + 7 imported (2 were skipped as duplicates)
+    expect(plan.skipped.map((s) => s.reason).filter((r) => r.startsWith("already in your library"))).toHaveLength(2);
+    expect((await store.load()).books).toHaveLength(ROWS.length); // 2 added by hand + 7 imported (2 were skipped as duplicates)
   });
 
   it("flags duplicates inside the file and lists books known only from leaked notes", async () => {

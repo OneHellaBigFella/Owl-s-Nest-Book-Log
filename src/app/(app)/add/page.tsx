@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { Loader2, PenLine, ScanBarcode, Search } from "lucide-react";
 import { useData } from "@/lib/client/data";
 import { uid } from "@/lib/client/utils";
-import { coverUrl, looksLikeIsbn, resultToBook, type OLResult } from "@/lib/openlibrary";
+import { OpenLibraryError, coverUrl, looksLikeIsbn, resultToBook, searchOpenLibrary, type OLResult } from "@/lib/openlibrary";
 import { Button } from "@/components/ui/button";
 import { BookForm, type Draft } from "@/components/book-form";
 import { IsbnScanner } from "@/components/isbn-scanner";
+
+const searchCache = new Map<string, OLResult[]>();
 
 type SearchState = { status: "idle" } | { status: "loading" } | { status: "done"; results: OLResult[] } | { status: "error"; message: string };
 
@@ -30,13 +32,16 @@ export default function AddPage() {
     const t = setTimeout(async () => {
       setState({ status: "loading" });
       try {
-        const res = await fetch(`/api/openlibrary/search?q=${encodeURIComponent(term)}`);
-        const body = await res.json().catch(() => ({}));
-        if (n !== seq.current) return;
-        if (!res.ok) setState({ status: "error", message: body.error ?? "Open Library didn't answer." });
-        else setState({ status: "done", results: body.results ?? [] });
-      } catch {
-        if (n === seq.current) setState({ status: "error", message: "Couldn't reach Open Library." });
+        const key = term.toLowerCase();
+        let results = searchCache.get(key);
+        if (!results) {
+          results = await searchOpenLibrary(looksLikeIsbn(term) ? { isbn: term } : { q: term });
+          searchCache.set(key, results);
+          if (searchCache.size > 100) searchCache.delete(searchCache.keys().next().value!);
+        }
+        if (n === seq.current) setState({ status: "done", results });
+      } catch (e) {
+        if (n === seq.current) setState({ status: "error", message: e instanceof OpenLibraryError ? e.message : "Couldn't reach Open Library." });
       }
     }, 350);
     return () => clearTimeout(t);
@@ -56,14 +61,14 @@ export default function AddPage() {
     const id = uid();
     const ok = await run({ op: "createBook", id, readId: uid(), book: b as never }, { toast: `Added “${b.title}”` });
     setBusy(false);
-    if (ok) router.push(`/book/${id}`);
+    if (ok) router.push(`/book?id=${id}`);
   };
 
   if (draft)
     return (
       <div className="mx-auto max-w-3xl space-y-5">
         <h1 className="text-3xl font-semibold">{draft.source === "openlibrary" ? "Check the details" : "Add a book"}</h1>
-        {dupes.length > 0 && <p role="status" className="rounded-2xl bg-accent-soft px-4 py-3 text-sm text-accent">Looks like you already have this: <Link className="font-medium underline" href={`/book/${dupes[0].id}`}>{dupes[0].title}</Link>. You can still add it.</p>}
+        {dupes.length > 0 && <p role="status" className="rounded-2xl bg-accent-soft px-4 py-3 text-sm text-accent">Looks like you already have this: <Link className="font-medium underline" href={`/book?id=${dupes[0].id}`}>{dupes[0].title}</Link>. You can still add it.</p>}
         <BookForm initial={draft} busy={busy} onSubmit={add} onCancel={() => setDraft(null)} />
       </div>
     );

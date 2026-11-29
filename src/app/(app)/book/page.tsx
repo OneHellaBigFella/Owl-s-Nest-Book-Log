@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Play, Plus, Trash2 } from "lucide-react";
 import { useData } from "@/lib/client/data";
 import { useTimer } from "@/lib/client/use-timer";
@@ -25,14 +26,22 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 );
 
 export default function BookPage() {
-  const { id } = useParams<{ id: string }>();
+  return (
+    <Suspense fallback={<div className="animate-pulse space-y-4"><div className="h-64 rounded-card bg-surface-2" /></div>}>
+      <BookView />
+    </Suspense>
+  );
+}
+
+function BookView() {
+  const id = useSearchParams().get("id") ?? "";
   const { data, loading, run } = useData();
   const timer = useTimer();
   const router = useRouter();
   if (loading || !data) return <div className="animate-pulse space-y-4"><div className="h-64 rounded-card bg-surface-2" /></div>;
   const book = data.books.find((b) => b.id === id);
   if (!book)
-    return <Empty title="Book not found"><p>It may have been deleted or renamed in the Sheet.</p><Button asChild><Link href="/library">Back to library</Link></Button></Empty>;
+    return <Empty title="Book not found"><p>It may have been deleted on another device.</p><Button asChild><Link href="/library">Back to library</Link></Button></Empty>;
 
   const tz = safeTimeZone(data.settings.timezone);
   const today = dayKey(new Date(), tz);
@@ -43,7 +52,7 @@ export default function BookPage() {
   const page = currentPage(book.id, data.sessions);
   const status = displayStatus(book);
 
-  /** Save one field; `base` lets the server detect a conflicting edit made in the Sheet. */
+  /** Save one field; `base` lets the server detect a conflicting edit made on another device. */
   const save = <K extends keyof BookInput>(k: K, v: BookInput[K]) =>
     run({ op: "updateBook", id: book.id, patch: { [k]: v }, base: { [k]: book[k as keyof Book] } } as never, { silent: true });
 
@@ -101,7 +110,7 @@ export default function BookPage() {
               <Field label="Cover URL"><EditableText label="cover URL" value={book.cover_url} placeholder="Paste an image link" onSave={(v) => save("cover_url", v)} /></Field>
             </dl>
             {Object.keys(book._issues).length > 0 && (
-              <p className="mt-3 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">Some cells in the Sheet couldn’t be read ({Object.entries(book._issues).map(([k, v]) => `${k}: “${v}”`).join(", ")}). They’re left exactly as written until you edit them here.</p>
+              <p className="mt-3 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">Some imported values couldn’t be read ({Object.entries(book._issues).map(([k, v]) => `${k}: “${v}”`).join(", ")}). Edit them here to fix them.</p>
             )}
           </section>
 

@@ -1,13 +1,7 @@
 /**
- * The Google Sheet schema. This file is the single source of truth for tab
- * names and column headers.
- *
- * RULES (see README "Sheet schema"):
- *  - Never reorder or rename columns once data exists. New columns are only
- *    ever appended to the right.
- *  - The app maps columns by header name, so extra columns added by hand are
- *    preserved and ignored.
- *  - Rows are addressed by `id`, never by row number.
+ * Table and column names, and the allowed status/format/source values. The single
+ * source of truth in code; supabase/migrations/0001_shelf.sql mirrors it. When you
+ * add a column, add it here AND in a new numbered migration (never edit an old one).
  */
 
 export const BOOK_COLUMNS = [
@@ -70,8 +64,7 @@ export type BookColumn = (typeof BOOK_COLUMNS)[number];
 export type ReadColumn = (typeof READ_COLUMNS)[number];
 export type SessionColumn = (typeof SESSION_COLUMNS)[number];
 
-/** Columns that should be formatted as plain text in the Sheet so Sheets
- * doesn't turn ISBNs into 9.78E+12 or reformat our ISO dates. */
+/** Legacy (Google Sheet era); unused by the database layer. */
 export const TEXT_FORMAT_COLUMNS: Record<TabName, readonly string[]> = {
   Books: ["id", "isbn13", "isbn10", "date_added", "date_started", "date_finished", "updated_at"],
   Reads: ["id", "book_id", "date_started", "date_finished"],

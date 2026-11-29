@@ -59,9 +59,9 @@ export default function HomePage() {
               const st = bookStats(b.id, data.sessions);
               return (
                 <li key={b.id} className="flex gap-4 rounded-card border border-line bg-surface p-4 shadow-soft">
-                  <Link href={`/book/${b.id}`} aria-label={`Open ${b.title}`}><Cover book={b} className="w-24 shrink-0 sm:w-28" priority /></Link>
+                  <Link href={`/book?id=${b.id}`} aria-label={`Open ${b.title}`}><Cover book={b} className="w-24 shrink-0 sm:w-28" priority /></Link>
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <Link href={`/book/${b.id}`} className="font-serif text-xl font-semibold leading-tight line-clamp-2">{b.title}</Link>
+                    <Link href={`/book?id=${b.id}`} className="font-serif text-xl font-semibold leading-tight line-clamp-2">{b.title}</Link>
                     <p className="mt-0.5 truncate text-sm text-muted">{b.authors.join(", ")}</p>
                     <div className="mt-auto space-y-3 pt-4">
                       {p !== null && (
